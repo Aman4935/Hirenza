@@ -29,9 +29,10 @@ from sqlalchemy.exc import IntegrityError
 
 import coach
 
-db = create_engine(
-    os.getenv("DATABASE_URL", "sqlite:///hirenza.sqlite"), pool_pre_ping=True
-)
+database_url = os.getenv("DATABASE_URL", "sqlite:///hirenza.sqlite")
+if database_url.startswith(("postgresql://", "postgres://")):
+    database_url = "postgresql+psycopg://" + database_url.split("://", 1)[1]
+db = create_engine(database_url, pool_pre_ping=True)
 meta = MetaData()
 users = Table(
     "accounts",
