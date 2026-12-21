@@ -127,3 +127,27 @@ class Flow(unittest.TestCase):
         )
         self.assertIn("question 1,", report["practice"])
         self.assertIn("Expand.", report["practice"])
+
+    def test_account_lifecycle(self):
+        pwd = self.user["password"]
+
+        def manage(action, password=pwd, **kw):
+            return self.c.post(
+                "/api/account", json=dict(action=action, password=password, **kw)
+            )
+
+        self.assertEqual(manage("delete", "incorrect-password").status_code, 403)
+        code = manage("recovery").json()["code"]
+        self.assertEqual(manage("revoke").status_code, 200)
+        payload = dict(name=self.user["name"], password=uuid4().hex, code=code)
+        self.assertEqual(self.c.post("/api/recover", json=payload).status_code, 200)
+        self.assertEqual(self.c.get("/api/dashboard").status_code, 401)
+        self.assertEqual(self.c.post("/api/recover", json=payload).status_code, 400)
+        self.assertEqual(self.c.post("/api/login", json=self.user).status_code, 401)
+        self.c.post("/api/login", json=payload)
+        self.assertEqual(
+            manage("change", payload["password"], replacement=pwd).status_code, 200
+        )
+        self.c.post("/api/login", json=self.user)
+        self.assertEqual(manage("delete").status_code, 200)
+        self.assertEqual(self.c.post("/api/login", json=self.user).status_code, 401)

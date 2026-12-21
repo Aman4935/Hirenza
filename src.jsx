@@ -18,6 +18,11 @@ async function api(path, body, method) {
   return data;
 }
 function App() {
+  const [dark, setDark] = useState(() => localStorage.hirTheme === "dark");
+  useEffect(() => {
+    document.body.classList.toggle("dark", dark);
+    localStorage.hirTheme = dark ? "dark" : "light";
+  }, [dark]);
   const [user, setUser] = useState(),
     [session, setSession] = useState(null);
   const [error, setError] = useState(""),
@@ -53,6 +58,9 @@ function App() {
         <strong>
           <b>H</b> Hirenza
         </strong>
+        <button className="link theme" onClick={() => setDark(!dark)}>
+          {dark ? "☀ Light" : "☾ Dark"}
+        </button>
         {user && (
           <nav>
             <button disabled={busy} className="link" onClick={() => run(home)}>
@@ -90,13 +98,15 @@ function App() {
         ) : session.report ? (
           <Report {...props} />
         ) : (
-          <Interview key={session.answers.length} {...props} />
+          <Interview key={session.id} {...props} />
         )}
       </main>
     </>
   );
 }
 function Auth({ run, home, busy }) {
+  const [reset, resetMode] = useState(false),
+    [notice, notify] = useState("");
   const [signup, set] = useState(true);
   const [invite, requireInvite] = useState(false);
   useEffect(() => {
@@ -124,13 +134,27 @@ function Auth({ run, home, busy }) {
           e.preventDefault();
           const body = Object.fromEntries(new FormData(e.target));
           run(async () => {
+            if (reset) {
+              await api("recover", body);
+              resetMode(false);
+              set(false);
+              notify("Password reset. Sign in with your new password.");
+              return;
+            }
             await api(signup ? "register" : "login", body);
             await home();
           });
         }}
       >
         <small>YOUR WORKSPACE</small>
-        <h2>{signup ? "Create your account" : "Welcome back"}</h2>
+        {notice && <aside>{notice}</aside>}
+        <h2>
+          {reset
+            ? "Reset password"
+            : signup
+              ? "Create your account"
+              : "Welcome back"}
+        </h2>
         <label>
           Username
           <input
@@ -142,7 +166,7 @@ function Auth({ run, home, busy }) {
           />
         </label>
         <label>
-          Password
+          {reset ? "New password" : "Password"}
           <input
             name="password"
             type="password"
@@ -153,23 +177,49 @@ function Auth({ run, home, busy }) {
             placeholder="At least 10 characters"
           />
         </label>
-        {signup && invite && (
+        {reset && (
+          <label>
+            One-time recovery code
+            <input name="code" required type="password" autoComplete="off" />
+          </label>
+        )}
+        {signup && !reset && invite && (
           <label>
             Signup code
             <input name="invite" type="password" required maxLength={128} />
           </label>
         )}
         <button disabled={busy}>
-          {signup ? "Create account" : "Sign in"} →
+          {reset ? "Reset password" : signup ? "Create account" : "Sign in"} →
         </button>
-        <button type="button" className="link" onClick={() => set(!signup)}>
+        <button
+          type="button"
+          className="link"
+          onClick={() => {
+            resetMode(false);
+            set(!signup);
+            notify("");
+          }}
+        >
           {signup ? "Already registered? Sign in" : "Create an account"}
         </button>
+        {!signup && (
+          <button
+            type="button"
+            className="link"
+            onClick={() => {
+              resetMode(!reset);
+              notify("");
+            }}
+          >
+            {reset ? "Back to sign in" : "Recover with a code"}
+          </button>
+        )}
       </form>
     </div>
   );
 }
-function Dashboard({ user, run, setSession, busy, home }) {
+function Dashboard({ user, run, setSession, busy, home, setUser }) {
   const [resume, setResume] = useState(""),
     [ai, setAI] = useState(false);
   const completed = user.history.filter((h) => h.report).length;
@@ -191,9 +241,14 @@ function Dashboard({ user, run, setSession, busy, home }) {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            const role = e.target.roleField.value;
+            const role = e.target.roleField.value,
+              level = e.target.level.value,
+              focus = e.target.focusTopic.value;
+            localStorage.hirNarrate = e.target.narrate.checked ? "yes" : "no";
             run(async () =>
-              setSession(await api("interviews", { role, ai, resume })),
+              setSession(
+                await api("interviews", { role, ai, resume, level, focus }),
+              ),
             );
           }}
         >
@@ -206,6 +261,30 @@ function Dashboard({ user, run, setSession, busy, home }) {
                 <option key={r}>{r}</option>
               ))}
             </select>
+          </label>
+          <label>
+            Experience
+            <select name="level" defaultValue="Mid-level">
+              <option>Junior</option>
+              <option>Mid-level</option>
+              <option>Senior</option>
+            </select>
+          </label>
+          <label>
+            Job focus (optional)
+            <input
+              name="focusTopic"
+              maxLength={180}
+              placeholder="e.g. REST API design and caching"
+            />
+          </label>
+          <label>
+            <input
+              name="narrate"
+              type="checkbox"
+              defaultChecked={localStorage.hirNarrate !== "no"}
+            />{" "}
+            Read every question aloud
           </label>
           <details>
             <summary>Use a resume (optional)</summary>
@@ -248,13 +327,15 @@ function Dashboard({ user, run, setSession, busy, home }) {
           </label>
           <p>
             {ai
-              ? "Resume text and answers will be sent to the configured AI provider for questions and feedback."
+              ? "Job focus, resume text and answers will be sent to the configured AI provider for questions and feedback."
               : "Guided practice uses prepared prompts and coaching notes. No AI scores."}{" "}
             Submitted answers are saved in your account.
           </p>
           <button disabled={busy}>Start interview →</button>
         </form>
       </div>
+      <Progress history={user.history} />
+      <Security {...{ busy, run, setUser }} />
       <h2>Recent interviews</h2>
       {!user.history.length && (
         <section>Your first saved session will appear here.</section>
@@ -297,7 +378,51 @@ function Dashboard({ user, run, setSession, busy, home }) {
     </>
   );
 }
-function Interview({ session: s, run, busy, setSession }) {
+function Interview(props) {
+  const [auto, changeAuto] = useState(localStorage.hirNarrate !== "no");
+  const [speed, rate] = useState(Number(localStorage.hirRate) || 1);
+  const camera = <Camera />;
+  return (
+    <div className="studio">
+      <div className="toolbar">
+        <small>● Interview room</small>
+        <label>
+          <input
+            type="checkbox"
+            checked={auto}
+            onChange={(e) => {
+              const on = e.target.checked;
+              localStorage.hirNarrate = on ? "yes" : "no";
+              changeAuto(on);
+            }}
+          />{" "}
+          Auto-read
+        </label>
+        <label>
+          Speed{" "}
+          <select
+            aria-label="Voice speed"
+            value={speed}
+            onChange={(e) => {
+              localStorage.hirRate = e.target.value;
+              rate(Number(e.target.value));
+            }}
+          >
+            {[0.8, 1, 1.2, 1.5].map((v) => (
+              <option key={v} value={v}>
+                {v}×
+              </option>
+            ))}
+          </select>
+        </label>
+        <Clock key={props.session.answers.length} />
+      </div>
+      <InterviewTurn {...props} {...{ auto, speed }} />
+      {camera}
+    </div>
+  );
+}
+function InterviewTurn({ session: s, run, busy, setSession, auto, speed }) {
   const [text, setText] = useState(""),
     [mode, setMode] = useState(""),
     [hint, setHint] = useState("");
@@ -322,14 +447,38 @@ function Interview({ session: s, run, busy, setSession }) {
     }
     setMode("");
   }
-  useEffect(() => () => stop(), []);
+  useEffect(() => {
+    setText("");
+    setHint("");
+    return () => stop();
+  }, [index]);
+  useEffect(() => {
+    if (!auto) {
+      if (playback.current) stop();
+      return;
+    }
+    if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
+      setHint("Read aloud is unavailable in this browser.");
+      return;
+    }
+    if (!recognition.current) speak();
+  }, [index, auto, speed]);
   function speak() {
     stop();
     setHint("");
     const voice = new SpeechSynthesisUtterance(q.prompt);
     playback.current = voice;
-    voice.lang = "en-IN";
-    voice.onend = () => setMode("");
+    voice.rate = speed;
+    const voices = window.speechSynthesis.getVoices();
+    const preferred =
+      voices.find((v) => v.lang === "en-IN") ||
+      voices.find((v) => v.lang.startsWith("en"));
+    if (preferred) voice.voice = preferred;
+    voice.lang = preferred?.lang || "en-US";
+    voice.onend = () => {
+      playback.current = null;
+      setMode("");
+    };
     voice.onerror = () => {
       setMode("");
       setHint(
@@ -407,7 +556,10 @@ function Interview({ session: s, run, busy, setSession }) {
   return (
     <div className="columns">
       <div>
-        <Guide mode={mode} />
+        <div className="host">
+          <small>HIRA · VIRTUAL INTERVIEWER</small>
+          <Guide mode={mode} />
+        </div>
         <nav className="controls">
           {mode ? (
             <button
@@ -439,9 +591,9 @@ function Interview({ session: s, run, busy, setSession }) {
               : "Dictation unavailable in this browser. Type your answer instead.")}
         </p>
       </div>
-      <section>
+      <section key={index}>
         <small>
-          {s.role} · {index + 1} / 5
+          {s.level} · {s.role} · {index + 1} / 5
         </small>
         <progress value={index + 1} max="5" />
         <h2>{q.prompt}</h2>
@@ -519,6 +671,22 @@ function Report({ session: s, run, home }) {
         {r.practice}
       </section>
       <nav>
+        <button
+          className="quiet"
+          onClick={() => {
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(
+              new Blob([JSON.stringify(s, null, 2)], {
+                type: "application/json",
+              }),
+            );
+            a.download = "hirenza-report.json";
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+          }}
+        >
+          Export JSON
+        </button>
         <button onClick={() => run(home)}>Dashboard</button>
         <button className="quiet" onClick={() => window.print()}>
           Print / Save PDF
@@ -536,3 +704,204 @@ function Report({ session: s, run, home }) {
   );
 }
 createRoot(document.getElementById("root")).render(<App />);
+
+function Security({ busy, run, setUser }) {
+  const [action, choose] = useState("recovery"),
+    [message, show] = useState("");
+  return (
+    <details className="security">
+      <summary>Account security</summary>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          const form = e.currentTarget;
+          const body = Object.fromEntries(new FormData(form));
+          if (
+            action === "delete" &&
+            !confirm(
+              "Permanently delete your account and all interview history?",
+            )
+          )
+            return;
+          show("");
+          run(async () => {
+            const result = await api("account", { ...body, action });
+            form.reset();
+            if (result.code)
+              show(
+                "Save this one-time recovery code privately. It replaces your previous code. " +
+                  result.code,
+              );
+            else if (action === "revoke") show("Other sessions signed out.");
+            else setUser(null);
+          });
+        }}
+      >
+        <label>
+          Action
+          <select
+            value={action}
+            onChange={(e) => {
+              choose(e.target.value);
+              show("");
+            }}
+            disabled={busy}
+          >
+            <option value="recovery">Generate recovery code</option>
+            <option value="change">Change password</option>
+            <option value="revoke">Sign out other devices</option>
+            <option value="delete">Delete my account and interviews</option>
+          </select>
+        </label>
+        <label>
+          Current password
+          <input
+            name="password"
+            type="password"
+            required
+            autoComplete="current-password"
+          />
+        </label>
+        {action === "change" && (
+          <label>
+            New password
+            <input
+              name="replacement"
+              type="password"
+              minLength={10}
+              maxLength={128}
+              required
+              autoComplete="new-password"
+            />
+            Changing your password invalidates your recovery code and signs you
+            out.
+          </label>
+        )}
+        <button disabled={busy}>Confirm action</button>
+        {message && <aside role="status">{message}</aside>}
+      </form>
+    </details>
+  );
+}
+function Progress({ history }) {
+  const scored = history
+    .filter((h) => h.ai && h.report)
+    .slice(0, 8)
+    .reverse();
+  const done = history.filter((h) => h.report);
+  return (
+    <section className="progressCard">
+      <small>Practice history</small>
+      <div className="metrics">
+        <div>
+          <strong>{done.length}</strong>Completed
+        </div>
+        <div>
+          <strong>{done.length * 5}</strong>Answers reviewed
+        </div>
+        <div>
+          <strong>{new Set(done.map((d) => d.role)).size}</strong>Roles
+          practiced
+        </div>
+      </div>
+      {scored.length > 0 && (
+        <>
+          <p>Recent AI averages · oldest to newest</p>
+          <div className="bars">
+            {scored.map((s) => {
+              const avg =
+                (s.report.technical + s.report.clarity + s.report.evidence) / 3;
+              return (
+                <div
+                  key={s.id}
+                  title={
+                    s.role + " " + new Date(s.created).toLocaleDateString()
+                  }
+                >
+                  {avg.toFixed(1)}
+                  <div style={{ height: avg * 8 + 2 }} />
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+function Camera() {
+  const [enabled, toggle] = useState(false),
+    [error, notify] = useState("");
+  const video = useRef(null);
+  useEffect(() => {
+    if (!enabled) return;
+    let active = true,
+      stream;
+    async function start() {
+      try {
+        const capture = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user", width: { ideal: 480 } },
+          audio: false,
+        });
+        if (!active) {
+          capture.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        stream = capture;
+        video.current.srcObject = capture;
+      } catch {
+        if (active) {
+          toggle(false);
+          notify(
+            "Camera unavailable. Check permissions or continue without it.",
+          );
+        }
+      }
+    }
+    start();
+    return () => {
+      active = false;
+      stream?.getTracks().forEach((t) => t.stop());
+    };
+  }, [enabled]);
+  return (
+    <div className="camera">
+      {enabled && (
+        <video
+          ref={video}
+          autoPlay
+          muted
+          playsInline
+          aria-label="Local camera preview"
+        />
+      )}
+      <button
+        className="quiet"
+        onClick={() => {
+          notify("");
+          toggle(!enabled);
+        }}
+      >
+        {enabled ? "Turn camera off" : "Preview my camera"}
+      </button>
+      <p>{error || "Private preview · No video recorded or uploaded"}</p>
+    </div>
+  );
+}
+function Clock() {
+  const [seconds, tick] = useState(0);
+  useEffect(() => {
+    const start = Date.now();
+    const id = setInterval(
+      () => tick(Math.floor((Date.now() - start) / 1000)),
+      1000,
+    );
+    return () => clearInterval(id);
+  }, []);
+  return (
+    <span className="clock" title="Time on this question">
+      {String(Math.floor(seconds / 60)).padStart(2, "0")}:
+      {String(seconds % 60).padStart(2, "0")}
+    </span>
+  );
+}

@@ -2,7 +2,11 @@ const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
 (async () => {
   const browser = await chromium.launch({
-    args: ["--enable-unsafe-swiftshader"],
+    args: [
+      "--enable-unsafe-swiftshader",
+      "--use-fake-device-for-media-stream",
+      "--use-fake-ui-for-media-stream",
+    ],
   });
   try {
     for (const width of [1280, 375]) {
@@ -10,7 +14,7 @@ const assert = require("node:assert/strict");
         viewport: { width, height: 830 },
         reducedMotion: width === 375 ? "reduce" : "no-preference",
       });
-      page.setDefaultTimeout(8000);
+      page.setDefaultTimeout(16000);
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       await page.addInitScript(() => {
@@ -46,7 +50,23 @@ const assert = require("node:assert/strict");
       await click("Start interview");
       for (let i = 0; i < 5; i++) {
         await page.getByText(new RegExp(i + 1 + " / 5")).waitFor();
+        await page.waitForFunction(
+          () =>
+            window.spoken === document.querySelector("section h2")?.innerText,
+        );
         if (i === 0) {
+          await click("Preview my camera");
+          await page.waitForFunction(
+            () => document.querySelector("video")?.videoWidth > 0,
+          );
+          await page.evaluate(
+            () =>
+              (window.cam = document
+                .querySelector("video")
+                .srcObject.getVideoTracks()[0]),
+          );
+          await click("Turn camera off");
+          await page.waitForFunction(() => window.cam.readyState === "ended");
           await click("Read aloud");
           assert.equal(
             await page.evaluate(() => window.spoken),

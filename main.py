@@ -1,3 +1,4 @@
+from typing import Literal
 import hashlib
 import hmac
 import os
@@ -214,6 +215,8 @@ def resume(file: bytes = File(), name=Depends(account)):
 
 
 class Setup(BaseModel):
+    level: Literal["Junior", "Mid-level", "Senior"] = "Mid-level"
+    focus: str = Field(default="", max_length=180)
     role: str
     ai: bool = False
     resume: str = Field(default="", max_length=6000)
@@ -265,7 +268,10 @@ def start(body: Setup, name=Depends(account)):
         created=datetime.now(timezone.utc).isoformat(),
         role=body.role,
         ai=body.ai,
-        questions=coach.plan(body.role, body.resume.strip(), body.ai),
+        level=body.level,
+        questions=coach.plan(
+            body.role, body.resume.strip(), body.ai, body.level, body.focus.strip()
+        ),
         answers=[],
         report=None,
     )
@@ -323,3 +329,92 @@ def submit(sid: str, body: Answer, name=Depends(account)):
         if result.rowcount != 1:
             raise HTTPException(409, "Session changed. Reopen it from the dashboard.")
     return view(data)
+
+
+# Separate table keeps existing accounts compatible and stores only a recovery digest.
+recovery = Table(
+    "recovery_codes",
+    meta,
+    Column("owner", String, primary_key=True),
+    Column("digest", String),
+)
+
+
+class AccountAction(BaseModel):
+    password: str = Field(min_length=10, max_length=128)
+    action: Literal["recovery", "change", "revoke", "delete"]
+    replacement: str = Field(default="", max_length=128)
+
+
+class Reset(Credentials):
+    code: str = Field(min_length=20, max_length=100)
+
+
+def reset_password(c, name, password):
+    if len(password) < 10:
+        raise HTTPException(422, "Use at least 10 characters.")
+    salt = secrets.token_hex(16)
+    c.execute(
+        users.update()
+        .where(users.c.name == name)
+        .values(password_hash=salt + ":" + derive(password, salt))
+    )
+    c.execute(tokens.delete().where(tokens.c.owner == name))
+    c.execute(recovery.delete().where(recovery.c.owner == name))
+
+
+@app.post("/api/recover")
+def recover(body: Reset, response: Response):
+    name = body.name.lower()
+    with db.begin() as c:
+        result = c.execute(
+            recovery.delete().where(
+                recovery.c.owner == name,
+                recovery.c.digest
+                == hashlib.sha256(body.code.strip().encode()).hexdigest(),
+            )
+        )
+        if result.rowcount != 1:
+            raise HTTPException(400, "Invalid username or recovery code.")
+        reset_password(c, name, body.password)
+    response.delete_cookie("hirenza")
+    return {"ok": True}
+
+
+@app.post("/api/account")
+def manage(
+    body: AccountAction, response: Response, request: Request, name=Depends(account)
+):
+    with db.begin() as c:
+        saved = c.scalar(
+            select(users.c.password_hash).where(users.c.name == name).with_for_update()
+        )
+        if not saved:
+            raise HTTPException(401, "Sign in again.")
+        salt, expected = saved.split(":")
+        if not hmac.compare_digest(derive(body.password, salt), expected):
+            raise HTTPException(403, "Check your current password.")
+        if body.action == "recovery":
+            code = secrets.token_urlsafe(30)
+            c.execute(recovery.delete().where(recovery.c.owner == name))
+            c.execute(
+                recovery.insert().values(
+                    owner=name, digest=hashlib.sha256(code.encode()).hexdigest()
+                )
+            )
+            return {"code": code}
+        if body.action == "revoke":
+            c.execute(
+                tokens.delete().where(
+                    tokens.c.owner == name, tokens.c.digest != digest(request)
+                )
+            )
+            return {"ok": True}
+        if body.action == "change":
+            reset_password(c, name, body.replacement)
+        else:
+            for table in (tokens, recovery, sessions):
+                c.execute(table.delete().where(table.c.owner == name))
+            c.execute(users.delete().where(users.c.name == name))
+    response.delete_cookie("hirenza")
+    return {"ok": True}

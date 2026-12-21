@@ -53,7 +53,7 @@ Open http://127.0.0.1:8000. Use docker compose down to stop. The records volume 
 
 - Passwords use salted scrypt. Login cookies expire in seven days. Interviews are account-scoped. Delete a session from the dashboard. Unsaved drafts disappear on navigation.
 - Text PDFs up to 2 MB are parsed on the server for up to four pages and 6,000 characters. No OCR. Original files are not retained by the app. Prompts may quote resume text. AI mode sends resume text and answers to the configured provider. Remove sensitive details first.
-- Before public access, configure request size limits at ingress, rate limits for signup, login, uploads and AI calls, provider spending caps, database backups and retention. Restrict uploads to trusted users until PDF parsing is isolated. This version has no password reset, email verification or automated database migrations.
+- Before public access, configure request size limits at ingress, rate limits for signup, login, uploads and AI calls, provider spending caps, database backups and retention. Restrict uploads to trusted users until PDF parsing is isolated. This version has no email-based reset, email verification or automated database migrations.
 - If the provider fails, retry the same answer. A failed AI request does not advance the session. A guided interview remains available separately.
 
 ## API and tests
@@ -80,3 +80,11 @@ After editing JSX, run `npm run build` and commit public/assets/bundle.js alongs
 For Groq, set GROQ_API_KEY in the server environment and redeploy. Alternatively use AI_API_KEY with a Groq key beginning with gsk_. AI_API_KEY takes priority when both are set. Groq uses its chat completions endpoint and defaults to openai/gpt-oss-120b. Remove conflicting model overrides. Keep credentials in the hosting provider's secret settings. Enable AI coaching on a new interview to use the provider.
 
 Browser tests simulate speech events, including a transcript arriving after Stop. Verify device audio separately using a real browser with English speech voices and microphone permission.
+
+## Interview room and account tools
+
+- Choose Junior, Mid-level or Senior and optionally describe the skills you want to practice. The level changes the teamwork prompt and the job focus informs role-specific questions.
+- Auto-read sends each prompt to the browser speech synthesizer. Choose 0.8× to 1.5× speed or replay manually if autoplay is restricted. Speech services and available voices depend on the browser and device. Dictation waits for the final transcript after Stop. Review text before submitting.
+- Hira, the animated 3D interviewer, reacts to speech and listening states. The optional camera preview requests video only. The app stops the video track when leaving the room or switching it off. No recording, facial recognition or expression scoring.
+- The dashboard tracks completed sessions, reviewed answers and recent AI score averages. Export reports as JSON or print to PDF. Downloads contain submitted answers and may include resume details.
+- Under Account security, generate a recovery code **before** losing your password. Save it privately. Only the latest code works and it is consumed on reset. Password changes and resets revoke all sessions and invalidate old recovery codes. Account deletion removes stored sessions, interviews and recovery codes. There is no email recovery.

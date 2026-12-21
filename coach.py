@@ -102,18 +102,41 @@ def generate(schema, task, data):
         ) from None
 
 
-def plan(role, resume, ai):
+def plan(role, resume, ai, level="Mid-level", focus=""):
     items = [dict(prompt=q, tip=t) for q, t in BANK[role]]
     if ai:
         items[0] = generate(
             Question,
             "Ask one technical question grounded in a resume project if supplied. Include a private coaching tip.",
-            {"role": role, "resume": resume},
+            {
+                "role": role,
+                "resume": resume,
+                "experience": level,
+                "job_requirements": focus,
+            },
         )
     elif resume:
         items[0] = dict(
             prompt=f"Your resume mentions “{resume.strip()[:120]}”. Which decision did you own, and how did you measure its impact?",
             tip="Explain your contribution, alternatives and one measurable result.",
+        )
+    if focus and not ai:
+        items[1] = dict(
+            prompt=f"The role requires {focus}. Describe a project where you used this skill and how you measured success.",
+            tip="Explain the constraint, your contribution and one outcome with evidence.",
+        )
+    if level == "Junior":
+        items[-1] = dict(
+            prompt="Tell me about a time you got stuck learning something new. How did you find help and apply it?",
+            tip="Give a concrete example, the steps you tried and the lesson you kept.",
+        )
+    if level == "Senior":
+        items[-1] = dict(
+            prompt="Describe a cross-team technical decision you led under uncertainty. How did you manage disagreement and monitor the rollout?",
+            tip="Cover ownership, competing constraints, rollback criteria and measurable impact.",
+        )
+        items[1]["prompt"] += (
+            " How would you manage a staged rollout and detect regressions?"
         )
     items.insert(
         2,

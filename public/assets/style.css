@@ -327,3 +327,148 @@ aside,
     padding: 0;
   }
 }
+.theme {
+  margin-left: auto;
+}
+.security {
+  margin: 18px 0 30px;
+}
+.security summary {
+  display: list-item;
+}
+.metrics,
+.bars,
+.toolbar {
+  display: flex;
+  gap: 18px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.metrics > div {
+  flex: 1;
+  min-width: 90px;
+}
+.metrics strong {
+  display: block;
+  font-size: 32px;
+  color: #5940e5;
+}
+.bars {
+  align-items: flex-end;
+  text-align: center;
+  font-size: 14px;
+}
+.bars > div {
+  flex: 1;
+}
+.bars > div > div {
+  background: linear-gradient(#7964ff, #5442ce);
+  border-radius: 8px;
+}
+.toolbar {
+  border-bottom: 1px solid #9394bd50;
+  padding-bottom: 12px;
+  gap: 10px;
+}
+.toolbar label {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.toolbar select {
+  padding: 6px;
+  margin: 0;
+  width: auto;
+}
+.clock {
+  font: 600 18px monospace;
+  letter-spacing: 1px;
+}
+.host {
+  text-align: center;
+  border-radius: 30px;
+  background:
+    radial-gradient(ellipse at 50% 40%, #a39aff54, transparent 65%),
+    linear-gradient(155deg, #24214a, #120f2e);
+  padding: 18px;
+  margin: 20px 0;
+}
+.host small {
+  color: #d6d1ff;
+}
+.host .stage {
+  margin-bottom: 0;
+}
+.host .status {
+  color: #201c38;
+}
+.host .space {
+  height: clamp(195px, 32vh, 340px);
+}
+.camera {
+  margin: auto;
+  text-align: center;
+  font-size: 14px;
+}
+.camera video {
+  display: block;
+  border-radius: 20px;
+  max-width: 100%;
+  width: 320px;
+  margin: 12px auto;
+  transform: scaleX(-1);
+}
+.studio {
+  position: relative;
+}
+@media (min-width: 1000px) {
+  .camera video {
+    position: absolute;
+    top: 85px;
+    left: 16px;
+    width: 122px;
+    box-shadow: 0 0 0 2px #ffffff80;
+    pointer-events: none;
+  }
+  .camera {
+    width: 46%;
+    margin: 0;
+  }
+}
+@media screen {
+  body.dark {
+    background: radial-gradient(ellipse at top left, #282448, #101021 65%);
+    color: #f4f2ff;
+    color-scheme: dark;
+  }
+  .dark form,
+  .dark section,
+  .dark aside,
+  .dark .loading {
+    background: #1d1d35;
+    border-color: #373756;
+  }
+  .dark p {
+    color: #bdbcd5;
+  }
+  .dark em,
+  .dark small,
+  .dark .link,
+  .dark summary,
+  .dark .metrics strong {
+    color: #b6acff;
+  }
+  .dark input:not([type="checkbox"]),
+  .dark textarea,
+  .dark select {
+    background: #101127;
+    border-color: #494969;
+    color: white;
+  }
+  .dark .quiet {
+    background: #343253;
+    color: #efeaff;
+  }
+}
