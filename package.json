@@ -1,0 +1,17 @@
+{
+  "name": "hirenza",
+  "private": true,
+  "scripts": {
+    "build": "esbuild src.jsx --bundle --minify --outfile=public/bundle.js",
+    "test": "node offline/test.cjs"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "playwright": "1.56.1"
+  }
+}

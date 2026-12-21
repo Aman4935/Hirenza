@@ -1,0 +1,101 @@
+import json
+import os
+import tempfile
+import unittest
+from unittest.mock import patch
+from uuid import uuid4
+
+tmp = tempfile.TemporaryDirectory()
+os.environ["DATABASE_URL"] = os.getenv("TEST_DB", f"sqlite:///{tmp.name}/test.sqlite")
+os.environ["SECURE_COOKIE"] = "0"
+os.environ.pop("AI_API_KEY", None)
+os.environ.pop("INVITE_CODE", None)
+import httpx
+from fastapi.testclient import TestClient
+from main import app
+
+role = "Software Engineer"
+
+
+class Flow(unittest.TestCase):
+    def setUp(self):
+        self.c = TestClient(app, headers={"X-Hirenza": "1"})
+        self.c.__enter__()
+        self.addCleanup(self.c.__exit__, None, None, None)
+        self.user = {"name": uuid4().hex, "password": uuid4().hex}
+        self.assertEqual(self.c.post("/api/register", json=self.user).status_code, 200)
+
+    def start(self, **options):
+        return self.c.post("/api/interviews", json={"role": role, **options})
+
+    def test_auth(self):
+        self.assertEqual(
+            self.c.post("/api/logout", headers={"X-Hirenza": "0"}).status_code, 403
+        )
+        self.c.post("/api/logout")
+        self.assertEqual(self.start().status_code, 401)
+        self.assertEqual(self.c.post("/api/login", json=self.user).status_code, 200)
+        self.assertEqual(self.start(role="unknown").status_code, 422)
+        self.assertEqual(self.start(ai=True).status_code, 503)
+
+    def test_ownership(self):
+        url = "/api/interviews/" + self.start().json()["id"]
+        self.c.post("/api/register", json={**self.user, "name": uuid4().hex})
+        self.assertEqual(self.c.get(url).status_code, 404)
+        self.assertEqual(self.c.delete(url).status_code, 404)
+        self.assertEqual(self.c.get("/api/dashboard").json()["history"], [])
+
+    def test_guided(self):
+        data = self.start(resume="My project").json()
+        self.assertIn("My project", data["questions"][0]["prompt"])
+        self.assertNotIn("tip", data["questions"][0])
+        url = "/api/interviews/" + data["id"]
+
+        def answer(i, text):
+            return self.c.post(url + "/answers", json={"answer": text, "index": i})
+
+        self.assertEqual(answer(0, " ").status_code, 422)
+        for i in range(5):
+            self.assertEqual(answer(i, "My example").status_code, 200)
+            self.assertEqual(answer(i, "duplicate").status_code, 409)
+        self.assertEqual(self.c.get(url).json()["report"]["words"], 10)
+        self.assertEqual(self.c.delete(url).status_code, 204)
+
+    @patch.dict(os.environ, AI_API_KEY="test")
+    @patch("coach.httpx.post")
+    def test_ai(self, post):
+        def result(obj):
+            return httpx.Response(
+                200,
+                request=httpx.Request("POST", "https://example.org"),
+                json={"choices": [{"message": {"content": json.dumps(obj)}}]},
+            )
+
+        post.return_value = result({})
+        self.assertEqual(self.start(ai=True).status_code, 502)
+        post.return_value = result({"prompt": "Why?", "tip": "Explain."})
+        url = "/api/interviews/" + self.start(ai=True).json()["id"]
+        for i in range(5):
+            if i == 4:
+                post.return_value = result(
+                    dict(
+                        technical=7,
+                        clarity=8,
+                        evidence=9,
+                        strength="Clear",
+                        improvement="Test",
+                        practice="Repeat",
+                    )
+                )
+            response = self.c.post(
+                url + "/answers", json={"index": i, "answer": "example"}
+            )
+        self.assertEqual(response.json()["report"]["technical"], 7)
+
+    @patch.dict(os.environ, INVITE_CODE="private")
+    def test_invite_and_invalid_pdf(self):
+        self.assertEqual(self.c.post("/api/register", json=self.user).status_code, 403)
+        self.assertEqual(
+            self.c.post("/api/resume", files={"file": ("empty.pdf", b"")}).status_code,
+            422,
+        )

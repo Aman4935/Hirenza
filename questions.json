@@ -1,0 +1,44 @@
+{
+  "Software Engineer": [
+    [
+      "How would you find duplicate IDs in a list?",
+      "Walk through [7, 2, 7]. Explain how a set changes the time and memory costs."
+    ],
+    [
+      "Two customers try to reserve the last seat. How would you prevent double booking?",
+      "Describe an atomic update and explain what the second customer sees."
+    ],
+    [
+      "Tell me about a disagreement on a team project. What did you do?",
+      "Describe the situation, your responsibility, the action you took and the result. Include what you learned."
+    ]
+  ],
+  "Machine Learning Engineer": [
+    [
+      "A fraud model has 99% accuracy. What would you check before trusting it?",
+      "Compare against predicting no fraud. Explain the cost of false positives and missed fraud."
+    ],
+    [
+      "Your model performs well in training but poorly on new data. How would you investigate?",
+      "Check for data leakage, overfitting and distribution changes. Describe one controlled experiment."
+    ],
+    [
+      "Tell me about a disagreement on a team project. What did you do?",
+      "Describe the situation, your responsibility, the action you took and the result. Include what you learned."
+    ]
+  ],
+  "Frontend Developer": [
+    [
+      "How would you make a search box responsive on a slow connection?",
+      "Explain debouncing, stale responses and how you communicate loading or failure."
+    ],
+    [
+      "How would you make a modal dialog accessible?",
+      "Cover keyboard navigation, focus on opening and closing, and an accessible name."
+    ],
+    [
+      "Tell me about a disagreement on a team project. What did you do?",
+      "Describe the situation, your responsibility, the action you took and the result. Include what you learned."
+    ]
+  ]
+}

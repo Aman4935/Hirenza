@@ -1,0 +1,11 @@
+*
+!package*.json
+!src.jsx
+!Guide.jsx
+!public
+!public/**
+public/bundle.js
+!main.py
+!coach.py
+!questions.json
+!requirements.txt

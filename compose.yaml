@@ -1,0 +1,30 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: hirenza
+      POSTGRES_USER: hirenza
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - records:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hirenza -d hirenza"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+  web:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      DATABASE_URL: postgresql+psycopg://hirenza:${POSTGRES_PASSWORD}@db:5432/hirenza
+      SECURE_COOKIE: ${SECURE_COOKIE:-0}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-gpt-4o-mini}
+      AI_URL: ${AI_URL:-https://api.openai.com/v1/chat/completions}
+      INVITE_CODE: ${INVITE_CODE:-}
+volumes:
+  records:

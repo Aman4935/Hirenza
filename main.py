@@ -1,0 +1,317 @@
+import hashlib
+import hmac
+import os
+import secrets
+import time
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from io import BytesIO
+from pathlib import Path
+from uuid import uuid4
+
+from fastapi import Depends, FastAPI, File, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from pypdf import PdfReader
+from sqlalchemy import (
+    JSON,
+    Column,
+    Integer,
+    MetaData,
+    String,
+    Table,
+    create_engine,
+    select,
+)
+from sqlalchemy.exc import IntegrityError
+
+import coach
+
+db = create_engine(
+    os.getenv("DATABASE_URL", "sqlite:///hirenza.sqlite"), pool_pre_ping=True
+)
+meta = MetaData()
+users = Table(
+    "accounts",
+    meta,
+    Column("name", String, primary_key=True),
+    Column("password_hash", String),
+)
+tokens = Table(
+    "logins",
+    meta,
+    Column("digest", String, primary_key=True),
+    Column("owner", String),
+    Column("expires", Integer),
+)
+sessions = Table(
+    "interviews",
+    meta,
+    Column("id", String, primary_key=True),
+    Column("owner", String, index=True),
+    Column("version", Integer),
+    Column("data", JSON),
+)
+public = Path(__file__).parent / "public"
+
+
+@asynccontextmanager
+async def lifespan(app):
+    meta.create_all(db)
+    yield
+    db.dispose()
+
+
+app = FastAPI(title="Hirenza", lifespan=lifespan)
+app.mount("/assets", StaticFiles(directory=public), name="assets")
+
+
+@app.middleware("http")
+async def protect(request: Request, call_next):
+    if (
+        request.method in {"POST", "DELETE", "PUT"}
+        and request.headers.get("X-Hirenza") != "1"
+    ):
+        return JSONResponse({"detail": "Missing X-Hirenza header"}, 403)
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    return response
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid(request, exc):
+    return JSONResponse({"detail": "Check your input length and required fields."}, 422)
+
+
+@app.get("/")
+def home():
+    return FileResponse(public / "index.html")
+
+
+@app.get("/health")
+def health():
+    with db.connect() as c:
+        c.execute(select(1))
+    return {"status": "ok"}
+
+
+@app.get("/api/config")
+def config():
+    return {"invite": bool(os.getenv("INVITE_CODE"))}
+
+
+class Credentials(BaseModel):
+    invite: str = Field(default="", max_length=128)
+    name: str = Field(pattern=r"^[a-zA-Z0-9_-]{3,32}$")
+    password: str = Field(min_length=10, max_length=128)
+
+
+def derive(password, salt):
+    return hashlib.scrypt(
+        password.encode(), salt=salt.encode(), n=2**15, r=8, p=3, maxmem=67108864
+    ).hex()
+
+
+def digest(request):
+    return hashlib.sha256(request.cookies.get("hirenza", "").encode()).hexdigest()
+
+
+def account(request: Request):
+    with db.connect() as c:
+        name = c.scalar(
+            select(tokens.c.owner).where(
+                tokens.c.digest == digest(request), tokens.c.expires > time.time()
+            )
+        )
+    if not name:
+        raise HTTPException(401, "Sign in to continue.")
+    return name
+
+
+@app.post("/api/register")
+@app.post("/api/login")
+def authenticate(body: Credentials, request: Request, response: Response):
+    name = body.name.lower()
+    key = secrets.token_urlsafe(32)
+    with db.begin() as c:
+        if request.url.path.endswith("register"):
+            invite = os.getenv("INVITE_CODE")
+            if invite and not hmac.compare_digest(
+                invite.encode(), body.invite.encode()
+            ):
+                raise HTTPException(403, "Check your signup code.")
+            salt = secrets.token_hex(16)
+            try:
+                c.execute(
+                    users.insert().values(
+                        name=name,
+                        password_hash=salt + ":" + derive(body.password, salt),
+                    )
+                )
+            except IntegrityError:
+                raise HTTPException(409, "Username already taken.") from None
+        else:
+            saved = c.scalar(select(users.c.password_hash).where(users.c.name == name))
+            salt, expected = (saved or "missing:invalid").split(":")
+            if not hmac.compare_digest(derive(body.password, salt), expected):
+                raise HTTPException(401, "Invalid username or password.")
+        c.execute(
+            tokens.delete().where(
+                (tokens.c.expires <= time.time()) | (tokens.c.digest == digest(request))
+            )
+        )
+        c.execute(
+            tokens.insert().values(
+                owner=name,
+                digest=hashlib.sha256(key.encode()).hexdigest(),
+                expires=int(time.time()) + 604800,
+            )
+        )
+    response.set_cookie(
+        "hirenza",
+        key,
+        httponly=True,
+        secure=os.getenv("SECURE_COOKIE") == "1",
+        samesite="lax",
+        max_age=604800,
+    )
+    return {"name": name}
+
+
+@app.post("/api/logout")
+def logout(request: Request, response: Response):
+    with db.begin() as c:
+        c.execute(tokens.delete().where(tokens.c.digest == digest(request)))
+    response.delete_cookie("hirenza")
+    return {"ok": True}
+
+
+@app.post("/api/resume")
+def resume(file: bytes = File(), name=Depends(account)):
+    if len(file) > 2_000_000:
+        raise HTTPException(413, "Use a PDF under 2 MB.")
+    try:
+        text = "\n".join(
+            page.extract_text() or "" for page in PdfReader(BytesIO(file)).pages[:4]
+        )
+        if not text.strip():
+            raise ValueError()
+        return {"text": text.strip()[:6000]}
+    except Exception:
+        raise HTTPException(422, "Unreadable PDF. Paste resume text instead.") from None
+
+
+class Setup(BaseModel):
+    role: str
+    ai: bool = False
+    resume: str = Field(default="", max_length=6000)
+
+
+class Answer(BaseModel):
+    index: int = Field(ge=0)
+    answer: str = Field(min_length=1, max_length=12000)
+
+
+def view(data):
+    if data["report"] is not None:
+        return data
+    i = len(data["answers"])
+    return {
+        **data,
+        "questions": [
+            {k: v for k, v in q.items() if k != "tip"}
+            for q in data["questions"][: i + 1]
+        ],
+    }
+
+
+def owned(sid, name):
+    return (sessions.c.id == sid) & (sessions.c.owner == name)
+
+
+@app.get("/api/dashboard")
+def dashboard(name=Depends(account)):
+    with db.connect() as c:
+        rows = c.scalars(select(sessions.c.data).where(sessions.c.owner == name)).all()
+    history = [
+        {k: row[k] for k in ("id", "role", "created", "ai", "report")} for row in rows
+    ]
+    return dict(
+        name=name,
+        roles=list(coach.BANK),
+        ai=bool(os.getenv("AI_API_KEY")),
+        history=sorted(history, key=lambda x: x["created"], reverse=True),
+    )
+
+
+@app.post("/api/interviews", status_code=201)
+def start(body: Setup, name=Depends(account)):
+    if body.role not in coach.BANK:
+        raise HTTPException(422, "Unknown role.")
+    data = dict(
+        id=uuid4().hex,
+        created=datetime.now(timezone.utc).isoformat(),
+        role=body.role,
+        ai=body.ai,
+        questions=coach.plan(body.role, body.resume.strip(), body.ai),
+        answers=[],
+        report=None,
+    )
+    with db.begin() as c:
+        c.execute(
+            sessions.insert().values(id=data["id"], owner=name, version=0, data=data)
+        )
+    return view(data)
+
+
+def load(sid, name):
+    with db.connect() as c:
+        data = c.scalar(select(sessions.c.data).where(owned(sid, name)))
+    if not data:
+        raise HTTPException(404, "Interview not found.")
+    return data
+
+
+@app.get("/api/interviews/{sid}")
+def read(sid: str, name=Depends(account)):
+    return view(load(sid, name))
+
+
+@app.delete("/api/interviews/{sid}", status_code=204)
+def remove(sid: str, name=Depends(account)):
+    with db.begin() as c:
+        if not c.execute(sessions.delete().where(owned(sid, name))).rowcount:
+            raise HTTPException(404, "Interview not found.")
+
+
+@app.post("/api/interviews/{sid}/answers")
+def submit(sid: str, body: Answer, name=Depends(account)):
+    data = load(sid, name)
+    i = len(data["answers"])
+    if data["report"] or body.index != i:
+        raise HTTPException(409, "Session changed. Reopen it from the dashboard.")
+    if not body.answer.strip():
+        raise HTTPException(422, "Enter an answer.")
+    data["answers"].append(body.answer)
+    if i == 0:
+        data["questions"].insert(
+            1,
+            coach.followup(
+                data["role"], data["questions"][0]["prompt"], body.answer, data["ai"]
+            ),
+        )
+    if len(data["answers"]) == len(data["questions"]):
+        data["report"] = coach.assess(data)
+    with db.begin() as c:
+        result = c.execute(
+            sessions.update()
+            .where(owned(sid, name), sessions.c.version == i)
+            .values(data=data, version=i + 1)
+        )
+        if result.rowcount != 1:
+            raise HTTPException(409, "Session changed. Reopen it from the dashboard.")
+    return view(data)

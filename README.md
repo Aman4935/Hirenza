@@ -1,24 +1,70 @@
-# Hirenza | AI Mock Interview Platform
+# Hirenza
 
-## Step 1 — Offline interview practice
-Extract the project and open index.html in a browser. Choose a role, complete three questions and compare your responses with written coaching notes. Refreshing the page clears the answers. This milestone uses fixed prompts and no AI services.
+Hirenza is a self-hosted interview practice studio built with React, Three.js, FastAPI and SQLAlchemy. A floating 3D guide responds to read-aloud and dictation. Reduced-motion preferences and a WebGL fallback are supported.
 
-## How it works
-- index.html loads the page and style.css controls layout.
-- app.js defines the question bank. Follow setup(), ask() and review() to trace the session.
-- Try adding a role to tracks with two [question, tip] pairs. The teamwork question is shared.
+## First interview
 
-## Tests
-Run `node test.cjs` with Node.js 18+ for logic tests using a simulated document.
-For a real browser test, run these commands from the project directory with Python installed.
+Create an account, select Software Engineer, Machine Learning Engineer or Frontend Developer, and optionally paste experience or import a text PDF. Check the extracted text before starting. Answer five prompts including a follow-up, code exercise and teamwork question. Submitted responses persist across sign-ins. Reopen a report to review coaching notes or print it to PDF.
 
-```sh
-python -m pip install playwright
-python -m playwright install chromium
-python smoke.py
+| Mode | Behavior |
+| --- | --- |
+| Guided | No provider needed. Uses prepared prompts, a resume excerpt if provided, a fixed follow-up, word counts and review notes. |
+| AI | Opt in per interview. Generates an opening question, adapts the follow-up to your response and provides technical, clarity and evidence scores with a practice drill. Other prompts are curated. |
+
+Use a supported browser on localhost or HTTPS for speech features. Dictation is optional and may use a browser vendor's service. Hirenza saves submitted text, not audio. Code is reviewed as text and never executed. AI feedback is for practice only.
+
+## Run locally on Windows
+
+Use Python 3.12 and Node.js 24 with npm. In PowerShell, run these commands from a new folder.
+
+```powershell
+git clone https://github.com/Aman4935/Hirenza.git
+cd Hirenza
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+npm ci
+npm run build
+.\.venv\Scripts\python.exe -m uvicorn main:app --reload
 ```
 
-## Roadmap
-1. Add a FastAPI endpoint for answer-specific follow-ups, with provider credentials held on the server.
-2. Add a feedback rubric and test it against sample answers.
-3. Add opt-in history, resume context and voice practice.
+Open [Hirenza](http://127.0.0.1:8000) or the [API docs](http://127.0.0.1:8000/docs). SQLite creates hirenza.sqlite in the working directory. Rebuild after editing JSX. On Linux or macOS, use python3.12 and .venv/bin/python. The earlier standalone demo still runs by opening offline/index.html.
+
+## Docker Compose with PostgreSQL
+
+Install Docker with Compose. From the repository root, copy .env.example to .env. Set POSTGRES_PASSWORD to a unique random alphanumeric password of at least 32 characters. Keep this stable for the database volume. Set other optional values before starting.
+
+```sh
+docker compose up --build -d
+docker compose ps
+docker compose logs web
+```
+
+Open http://127.0.0.1:8000. Use docker compose down to stop. The records volume holds the database. The Compose configuration binds only to localhost.
+
+## Deploy from GitHub
+
+1. Create a managed PostgreSQL database and a Docker web service on a host that supports GitHub deployments, for example Render. Connect Aman4935/Hirenza, branch main, repository root, Dockerfile. Keep the default container command. The Docker build bundles the frontend and FastAPI serves both UI and API on PORT (default 8000).
+2. Put the database connection string in the web service's secret settings as DATABASE_URL. Use the SQLAlchemy driver prefix postgresql+psycopg:// in place of postgres:// or postgresql:// and preserve the rest, including required TLS options. Use a persistent database. Container-local SQLite may disappear after a restart.
+3. Set SECURE_COOKIE=1 for HTTPS and INVITE_CODE to a long private signup code. An empty code permits open registration. Use a private preview first. Set the health path to /health.
+4. For AI, supply AI_API_KEY as a server secret. AI_URL must be a trusted OpenAI-compatible chat completions endpoint supporting JSON objects. AI_MODEL defaults to gpt-4o-mini. A guided session needs none of these. Native Python reads process environment variables. Compose reads .env. Never put secrets into JSX or Git.
+5. Deploy and check /health for {"status":"ok"}. Register, start guided practice, submit one answer, refresh, resume, complete and sign back in to verify report persistence. Test the AI option separately with non-sensitive examples before inviting others.
+
+## Data and operational limits
+
+- Passwords use salted scrypt. Login cookies expire in seven days. Interviews are account-scoped. Delete a session from the dashboard. Unsaved drafts disappear on navigation.
+- Text PDFs up to 2 MB are parsed on the server for up to four pages and 6,000 characters. No OCR. Original files are not retained by the app. Prompts may quote resume text. AI mode sends resume text and answers to the configured provider. Remove sensitive details first.
+- Before public access, configure request size limits at ingress, rate limits for signup, login, uploads and AI calls, provider spending caps, database backups and retention. Restrict uploads to trusted users until PDF parsing is isolated. This version has no password reset, email verification or automated database migrations.
+- If the provider fails, retry the same answer. A failed AI request does not advance the session. A guided interview remains available separately.
+
+## API and tests
+
+Send X-Hirenza with value 1 on POST and DELETE requests. Use the login cookie for protected routes. See main.py for routes, coach.py for model calls and questions.json for the guided bank. Tests use a temporary SQLite database by default. TEST_DB can point to a disposable PostgreSQL database and leaves test records there. AI calls are mocked.
+
+```sh
+python -m unittest test_api
+npm test
+npx playwright install chromium
+node browser.cjs
+```
+
+Run the last command against a disposable local server on port 8000 with no signup code. It creates test accounts. The suite covers desktop and narrow screens, reloading, completing sessions and viewing saved reports.
