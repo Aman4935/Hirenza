@@ -1,0 +1,209 @@
+// One abortable operation per turn. The microphone is released before any upload.
+function abortError() {
+  return new DOMException("Stopped", "AbortError");
+}
+export function rms(analyser, samples) {
+  analyser.getFloatTimeDomainData(samples);
+  let sum = 0;
+  for (const x of samples) sum += x * x;
+  return Math.sqrt(sum / samples.length);
+}
+async function post(url, body, signal) {
+  const headers = { "X-Hirenza": "1" };
+  if (!(body instanceof FormData)) {
+    headers["Content-Type"] = "application/json";
+    body = JSON.stringify(body);
+  }
+  const response = await fetch(url, { method: "POST", headers, body, signal });
+  if (!response.ok) {
+    const failure = await response.json().catch(() => null);
+    throw Error(
+      typeof failure?.detail === "string"
+        ? failure.detail
+        : "Speech unavailable. Retry or type instead.",
+    );
+  }
+  return response;
+}
+
+export async function narrate({
+  ctx,
+  url,
+  index,
+  voice,
+  speed,
+  signal,
+  meter,
+  mode,
+  cache,
+}) {
+  await ctx.resume();
+  if (ctx.state !== "running") throw Error("Tap Read aloud to enable sound.");
+  let total = 1;
+  for (let part = 0; part < total; part++) {
+    signal.throwIfAborted();
+    mode("Preparing voice");
+    const id = [url, index, voice, part].join(":");
+    if (!cache.has(id)) {
+      const r = await post(url + "/speech", { index, part, voice }, signal);
+      const buffer = await ctx.decodeAudioData(await r.arrayBuffer());
+      signal.throwIfAborted();
+      cache.set(id, { buffer, count: Number(r.headers.get("X-Parts")) || 1 });
+    }
+    const { buffer, count } = cache.get(id);
+    total = count;
+    await play({ ctx, buffer, speed, meter, signal, mode });
+  }
+}
+
+let stock;
+export async function backup({ prompt, ctx, signal, meter, mode, speed }) {
+  await ctx.resume();
+  if (ctx.state !== "running") throw Error("Sound blocked");
+  if (!stock)
+    stock = await (await fetch("/assets/voices.json", { signal })).json();
+  if (!Object.hasOwn(stock, prompt)) throw Error("No matching prompt");
+  const bytes = Uint8Array.from(atob(stock[prompt]), (c) => c.charCodeAt(0));
+  const buffer = await ctx.decodeAudioData(bytes.buffer);
+  await play({ ctx, buffer, speed, meter, signal, mode });
+}
+
+function play({ ctx, buffer, speed, meter, signal, mode }) {
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    const player = ctx.createBufferSource(),
+      analyser = ctx.createAnalyser();
+    player.buffer = buffer;
+    player.playbackRate.value = speed;
+    analyser.fftSize = 1024;
+    player.connect(analyser).connect(ctx.destination);
+    const samples = new Float32Array(analyser.fftSize);
+    const timer = setInterval(() => {
+      meter.current = Math.min(1, rms(analyser, samples) * 7);
+    }, 25);
+    function dispose() {
+      clearInterval(timer);
+      meter.current = 0;
+      player.onended = null;
+      player.disconnect();
+      analyser.disconnect();
+      signal.removeEventListener("abort", abort);
+    }
+    function abort() {
+      player.stop();
+      dispose();
+      reject(abortError());
+    }
+    signal.addEventListener("abort", abort, { once: true });
+    player.onended = () => {
+      dispose();
+      resolve();
+    };
+    player.start();
+    mode("Speaking");
+  });
+}
+
+export async function record({ ctx, url, index, signal, meter, mode, finish }) {
+  await ctx.resume();
+  if (ctx.state !== "running")
+    throw Error("Tap Dictate to enable the microphone.");
+  signal.throwIfAborted();
+  mode("Opening mic");
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: {
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+    },
+    video: false,
+  });
+  let source, analyser;
+  const release = () => {
+    stream.getTracks().forEach((t) => t.stop());
+    source?.disconnect();
+    analyser?.disconnect();
+    meter.current = 0;
+  };
+  let blob;
+  try {
+    signal.throwIfAborted();
+    source = ctx.createMediaStreamSource(stream);
+    analyser = ctx.createAnalyser();
+    analyser.fftSize = 2048;
+    source.connect(analyser);
+    const samples = new Float32Array(analyser.fftSize);
+    const type = [
+      "audio/webm;codecs=opus",
+      "audio/mp4",
+      "audio/ogg;codecs=opus",
+    ].find((t) => MediaRecorder.isTypeSupported(t));
+    if (!type)
+      throw Error("No supported recording format. Use device dictation.");
+    const recorder = new MediaRecorder(stream, {
+      mimeType: type,
+      audioBitsPerSecond: 64000,
+    });
+    blob = await new Promise((resolve, reject) => {
+      let chunks = [],
+        size = 0,
+        last = 0,
+        active = 0,
+        closing = false;
+      const start = performance.now();
+      const sample = setInterval(() => {
+        const volume = rms(analyser, samples),
+          now = performance.now();
+        meter.current = Math.min(1, volume * 6);
+        if (volume > 0.018) {
+          active += 50;
+          last = now;
+        }
+        if (now - start > 120000 || size > 3200000) end();
+        else if (active >= 250 && now - last > 2300) end();
+        else if (active < 250 && now - start > 12000)
+          end(Error("No speech detected. Check your microphone and retry."));
+      }, 50);
+      function abort() {
+        end(abortError());
+      }
+      function end(error) {
+        if (closing) return;
+        closing = true;
+        clearInterval(sample);
+        finish.current = null;
+        signal.removeEventListener("abort", abort);
+        if (recorder.state !== "inactive") recorder.stop();
+        release();
+        if (error) reject(error);
+        else if (active < 250)
+          reject(Error("No clear speech detected. Try again."));
+      }
+      finish.current = () => end();
+      signal.addEventListener("abort", abort, { once: true });
+      recorder.ondataavailable = (e) => {
+        chunks.push(e.data);
+        size += e.data.size;
+      };
+      recorder.onstop = () => {
+        end();
+        resolve(new Blob(chunks, { type }));
+      };
+      recorder.onerror = () => end(Error("Recording interrupted. Try again."));
+      try {
+        recorder.start(500);
+        mode("Listening");
+      } catch (e) {
+        end(e);
+      }
+    });
+  } finally {
+    release();
+  }
+  signal.throwIfAborted();
+  mode("Transcribing");
+  const form = new FormData();
+  form.append("file", blob, "voice");
+  const result = await post(url + "/transcript?index=" + index, form, signal);
+  return (await result.json()).text;
+}

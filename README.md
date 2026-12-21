@@ -84,7 +84,17 @@ Browser tests simulate speech events, including a transcript arriving after Stop
 ## Interview room and account tools
 
 - Choose Junior, Mid-level or Senior and optionally describe the skills you want to practice. The level changes the teamwork prompt and the job focus informs role-specific questions.
-- Auto-read sends each prompt to the browser speech synthesizer. Choose 0.8× to 1.5× speed or replay manually if autoplay is restricted. Speech services and available voices depend on the browser and device. Dictation waits for the final transcript after Stop. Review text before submitting.
+- Auto-read uses the selected voice. With Groq configured it sends the current question to Groq unless Device voice is selected. Choose 0.8× to 1.5× speed or replay manually if autoplay is restricted. Speech services and available voices depend on the browser and device. Dictation waits for the final transcript after Stop. Review text before submitting.
 - Hira, the animated 3D interviewer, reacts to speech and listening states. The optional camera preview requests video only. The app stops the video track when leaving the room or switching it off. No recording, facial recognition or expression scoring.
 - The dashboard tracks completed sessions, reviewed answers and recent AI score averages. Export reports as JSON or print to PDF. Downloads contain submitted answers and may include resume details.
 - Under Account security, generate a recovery code **before** losing your password. Save it privately. Only the latest code works and it is consumed on reset. Password changes and resets revoke all sessions and invalidate old recovery codes. Account deletion removes stored sessions, interviews and recovery codes. There is no email recovery.
+
+## Hands-free practice
+
+Set GROQ_API_KEY on the server. A Groq key in AI_API_KEY also works. Enable the Whisper Large V3 Turbo and Orpheus V1 English models in your Groq organization. If Groq requests model terms, an authorized owner must review them in Groq Console. Voice calls count against the provider quota independently of AI coaching.
+
+- Select Hannah or Troy and choose Start hands-free. Allow microphone access on HTTPS or localhost. Use headphones. Each question is narrated, then the microphone opens. After 2.3 seconds of silence, Hirenza sends the recording to Groq Whisper. The transcript has a five-second review countdown. Typing, pressing Escape or choosing Keep editing cancels automatic submission. Pause before coding if you prefer typing.
+- Manual Dictate transcribes without submitting. No speech for twelve seconds cancels recording. Recordings stop at two minutes or the upload size limit. The app does not save audio in the database. Groq processes the audio. Submitted transcripts persist with the interview.
+- Hira's mouth and meter use decoded audio amplitude, not phoneme recognition. Device speech uses word boundaries where available. Reduced motion keeps the 3D scene still.
+- If cloud narration is unavailable, standard prompts have prerecorded neural audio generated with Piper en_US-ljspeech-medium (public-domain LJ Speech dataset). Custom prompts fall back to browser speech when available. For browser-only playback choose Device voice. Disable automatic read-aloud before starting to keep guided prompts off cloud speech services.
+- Test locally with a disposable server and GROQ_API_KEY=gsk_dummy, then run node voice-test.cjs. This test mocks cloud responses, uses a generated tone and silence, and checks fallback playback, the audio meter, automatic advancement and microphone release. Run browser.cjs separately without provider keys.

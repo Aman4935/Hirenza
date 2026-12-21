@@ -1,3 +1,4 @@
+import { narrate, record, backup } from "./voice";
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import Guide from "./Guide";
@@ -284,7 +285,8 @@ function Dashboard({ user, run, setSession, busy, home, setUser }) {
               type="checkbox"
               defaultChecked={localStorage.hirNarrate !== "no"}
             />{" "}
-            Read every question aloud
+            Read every question aloud{" "}
+            {user.voice ? "via Groq (shares prompts)" : ""}
           </label>
           <details>
             <summary>Use a resume (optional)</summary>
@@ -422,7 +424,15 @@ function Interview(props) {
     </div>
   );
 }
-function InterviewTurn({ session: s, run, busy, setSession, auto, speed }) {
+function InterviewTurn({
+  session: s,
+  run,
+  busy,
+  setSession,
+  auto,
+  speed,
+  user,
+}) {
   const [text, setText] = useState(""),
     [mode, setMode] = useState(""),
     [hint, setHint] = useState("");
@@ -432,7 +442,175 @@ function InterviewTurn({ session: s, run, busy, setSession, auto, speed }) {
     index = s.answers.length,
     q = s.questions[index];
   const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const [speaker, setSpeaker] = useState("hannah"),
+    [hands, setHands] = useState(false);
+  const [notice, setNotice] = useState("");
+  const handsRef = useRef(false),
+    job = useRef(null),
+    context = useRef(null),
+    meter = useRef(0),
+    finish = useRef(null),
+    clips = useRef(new Map()),
+    draft = useRef(text);
+  draft.current = text;
+  const url = "/api/interviews/" + s.id;
+  const cloud = user.voice && speaker !== "device";
+  const bar = useRef(null);
+  useEffect(() => {
+    if (!bar.current) return;
+    const element = bar.current;
+    const id = setInterval(() => {
+      element.style.setProperty("--level", meter.current);
+    }, 60);
+    return () => clearInterval(id);
+  }, []);
+  function switchHands(on) {
+    handsRef.current = on;
+    setHands(on);
+  }
+  function cancel() {
+    job.current?.abort();
+    job.current = null;
+    finish.current = null;
+    meter.current = 0;
+  }
+  function pause() {
+    switchHands(false);
+    stop();
+  }
+  function startJob() {
+    stop();
+    setHint("");
+    const ctrl = new AbortController();
+    job.current = ctrl;
+    return ctrl.signal;
+  }
+  function contextForVoice() {
+    if (!context.current) context.current = new AudioContext();
+    return context.current;
+  }
+  function submit(answer) {
+    stop();
+    run(async () => {
+      try {
+        setSession(await api("interviews/" + s.id + "/answers", { index, answer }));
+      } catch (error) {
+        switchHands(false);
+        throw error;
+      }
+    });
+  }
+  function afterSpeech() {
+    setMode("");
+    if (handsRef.current && !draft.current && !document.hidden) {
+      timer.current = setTimeout(() => capture(true), 450);
+    }
+  }
+  async function read() {
+    const signal = startJob();
+    if (!cloud) {
+      deviceSpeech();
+      return;
+    }
+    try {
+      await narrate({
+        url,
+        index,
+        voice: speaker,
+        ctx: contextForVoice(),
+        speed,
+        signal,
+        meter,
+        mode: setMode,
+        cache: clips.current,
+      });
+      if (!signal.aborted) afterSpeech();
+    } catch (e) {
+      if (signal.aborted) return;
+      setNotice(e.message + " Trying backup narration.");
+      try {
+        await backup({
+          prompt: q.prompt,
+          ctx: contextForVoice(),
+          signal,
+          meter,
+          mode: setMode,
+          speed,
+        });
+        if (!signal.aborted) {
+          setNotice("Using built-in neural narration.");
+          afterSpeech();
+        }
+      } catch {
+        if (!signal.aborted) deviceSpeech();
+      }
+    }
+  }
+  async function capture(automatic = false) {
+    const signal = startJob();
+    if (!automatic) switchHands(false);
+    try {
+      const transcript = await record({
+        url,
+        index,
+        ctx: contextForVoice(),
+        signal,
+        meter,
+        mode: setMode,
+        finish,
+      });
+      if (signal.aborted) return;
+      const value = (draft.current + " " + transcript).trim();
+      setText(value);
+      setMode("");
+      if (value.length > 12000) {
+        switchHands(false);
+        setHint("Shorten this answer to 12,000 characters before submitting.");
+        return;
+      }
+      if (!automatic || !handsRef.current) return;
+      let left = 5;
+      const countdown = () => {
+        if (signal.aborted || !handsRef.current) return;
+        if (document.hidden) {
+          pause();
+          return;
+        }
+        if (left === 0) {
+          submit(value);
+          return;
+        }
+        setMode("Sending in " + left-- + "s");
+        timer.current = setTimeout(countdown, 1000);
+      };
+      countdown();
+    } catch (e) {
+      if (signal.aborted) return;
+      pause();
+      setHint(
+        e.name === "NotAllowedError"
+          ? "Allow microphone access in browser settings or type instead."
+          : e.message + " You can type or use device dictation.",
+      );
+    }
+  }
+  useEffect(() => {
+    function hidden() {
+      if (document.hidden) pause();
+    }
+    function escape(e) {
+      if (e.key === "Escape") pause();
+    }
+    document.addEventListener("visibilitychange", hidden);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("visibilitychange", hidden);
+      document.removeEventListener("keydown", escape);
+      context.current?.close();
+    };
+  }, []);
   function stop() {
+    cancel();
     clearTimeout(timer.current);
     if (playback.current) {
       playback.current.onend = playback.current.onerror = null;
@@ -449,23 +627,27 @@ function InterviewTurn({ session: s, run, busy, setSession, auto, speed }) {
   }
   useEffect(() => {
     setText("");
+    draft.current = "";
     setHint("");
+    setNotice("");
+    clips.current.clear();
+    if (auto || handsRef.current) read();
     return () => stop();
   }, [index]);
   useEffect(() => {
-    if (!auto) {
-      if (playback.current) stop();
-      return;
-    }
+    if (
+      !auto &&
+      !handsRef.current &&
+      ["Speaking", "Preparing voice"].includes(mode)
+    )
+      stop();
+  }, [auto]);
+  function deviceSpeech() {
     if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
-      setHint("Read aloud is unavailable in this browser.");
+      pause();
+      setHint("Speech playback unavailable. Read the prompt on screen.");
       return;
     }
-    if (!recognition.current) speak();
-  }, [index, auto, speed]);
-  function speak() {
-    stop();
-    setHint("");
     const voice = new SpeechSynthesisUtterance(q.prompt);
     playback.current = voice;
     voice.rate = speed;
@@ -475,11 +657,19 @@ function InterviewTurn({ session: s, run, busy, setSession, auto, speed }) {
       voices.find((v) => v.lang.startsWith("en"));
     if (preferred) voice.voice = preferred;
     voice.lang = preferred?.lang || "en-US";
+    voice.onboundary = () => {
+      meter.current = 0.85;
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => (meter.current = 0.08), 110);
+    };
     voice.onend = () => {
       playback.current = null;
-      setMode("");
+      clearTimeout(timer.current);
+      meter.current = 0;
+      afterSpeech();
     };
     voice.onerror = () => {
+      switchHands(false);
       setMode("");
       setHint(
         "Audio unavailable. Check your device’s English speech voices or read the prompt on screen.",
@@ -493,6 +683,14 @@ function InterviewTurn({ session: s, run, busy, setSession, auto, speed }) {
     }
   }
   function finishVoice() {
+    if (finish.current) {
+      finish.current();
+      return;
+    }
+    if (!recognition.current) {
+      pause();
+      return;
+    }
     const rec = recognition.current;
     if (!rec) {
       stop();
@@ -511,7 +709,7 @@ function InterviewTurn({ session: s, run, busy, setSession, auto, speed }) {
     }
   }
   function listen() {
-    stop();
+    pause();
     setHint("");
     const rec = (recognition.current = new Speech());
     rec.lang = "en-IN";
@@ -558,8 +756,51 @@ function InterviewTurn({ session: s, run, busy, setSession, auto, speed }) {
       <div>
         <div className="host">
           <small>HIRA · VIRTUAL INTERVIEWER</small>
-          <Guide mode={mode} />
+          <Guide mode={mode} meter={meter} />
+          <div className="soundbars" aria-hidden="true" ref={bar} />
         </div>
+        {user.voice && (
+          <div className="voice-options">
+            <label>
+              Interviewer voice
+              <select
+                value={speaker}
+                disabled={!!mode || busy || hands}
+                onChange={(e) => {
+                  setSpeaker(e.target.value);
+                  setNotice("");
+                }}
+              >
+                <option value="hannah">Hannah · Groq</option>
+                <option value="troy">Troy · Groq</option>
+                <option value="device">Device voice</option>
+              </select>
+            </label>
+            {cloud && (
+              <p>
+                Groq receives question text for speech and your recorded answers
+                for Whisper. Hirenza saves only submitted text. Hands-free
+                submits after 2.3 seconds of silence and a 5-second review. Use
+                headphones.
+              </p>
+            )}
+            {cloud && (
+              <button
+                disabled={busy || (!hands && !!text.trim())}
+                onClick={() => {
+                  if (hands) {
+                    pause();
+                    return;
+                  }
+                  switchHands(true);
+                  read();
+                }}
+              >
+                {hands ? "Pause hands-free" : "Start hands-free"}
+              </button>
+            )}
+          </div>
+        )}
         <nav className="controls">
           {mode ? (
             <button
@@ -567,17 +808,25 @@ function InterviewTurn({ session: s, run, busy, setSession, auto, speed }) {
               disabled={mode === "Finishing"}
               onClick={finishVoice}
             >
-              {mode === "Finishing" ? "Finishing transcript…" : "Stop audio"}
+              {mode.startsWith("Sending")
+                ? "Keep editing"
+                : mode === "Finishing"
+                  ? "Finishing transcript…"
+                  : mode === "Listening" && cloud
+                    ? "Finish answer"
+                    : "Stop audio"}
             </button>
           ) : (
             <>
-              {window.speechSynthesis && (
-                <button className="quiet" onClick={speak}>
-                  ▶ Read aloud
-                </button>
-              )}
-              {Speech && (
-                <button className="quiet" onClick={listen}>
+              <button disabled={busy} className="quiet" onClick={read}>
+                ▶ Read aloud
+              </button>
+              {(cloud || Speech) && (
+                <button
+                  disabled={busy}
+                  className="quiet"
+                  onClick={() => (cloud ? capture(false) : listen())}
+                >
                   ● Dictate
                 </button>
               )}
@@ -585,10 +834,17 @@ function InterviewTurn({ session: s, run, busy, setSession, auto, speed }) {
           )}
         </nav>
         <p role="status">
+          {notice}{" "}
           {hint ||
-            (Speech
-              ? "Your browser may send speech to its voice service. Review the transcript before submitting."
-              : "Dictation unavailable in this browser. Type your answer instead.")}
+            (mode === "Listening" && cloud
+              ? "Listening for up to 2 minutes. Press Escape to cancel."
+              : mode.startsWith("Sending")
+                ? mode + " · Type to cancel."
+                : cloud
+                  ? "Dictate to review manually, or start hands-free for automatic turns."
+                  : Speech
+                    ? "Your browser may send speech to its voice service. Review the transcript before submitting."
+                    : "Dictation unavailable in this browser.")}
         </p>
       </div>
       <section key={index}>
@@ -609,7 +865,10 @@ function InterviewTurn({ session: s, run, busy, setSession, auto, speed }) {
           aria-label="Answer"
           maxLength={12000}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            if (hands || job.current) pause();
+            setText(e.target.value);
+          }}
           placeholder={q.code ? "// Write your solution" : "Your answer…"}
         />
         <p>
@@ -618,19 +877,14 @@ function InterviewTurn({ session: s, run, busy, setSession, auto, speed }) {
         </p>
         <button
           disabled={
-            !text.trim() || busy || mode === "Listening" || mode === "Finishing"
+            !text.trim() ||
+            text.length > 12000 ||
+            busy ||
+            ["Listening", "Opening mic", "Finishing", "Transcribing"].includes(
+              mode,
+            )
           }
-          onClick={() => {
-            stop();
-            run(async () =>
-              setSession(
-                await api("interviews/" + s.id + "/answers", {
-                  index,
-                  answer: text,
-                }),
-              ),
-            );
-          }}
+          onClick={() => submit(text)}
         >
           {index === 4 ? "Finish & review" : "Submit answer"} →
         </button>

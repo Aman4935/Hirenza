@@ -472,3 +472,36 @@ aside,
     color: #efeaff;
   }
 }
+.voice-options {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 12px;
+}
+.voice-options label {
+  margin: 0;
+}
+.voice-options p {
+  font-size: 13px;
+  margin: 0;
+}
+.soundbars {
+  height: 5px;
+  width: 60%;
+  margin: 12px auto 0;
+  border-radius: 10px;
+  background: #ffffff20;
+  overflow: hidden;
+}
+.soundbars:after {
+  display: block;
+  content: "";
+  height: 100%;
+  background: linear-gradient(90deg, #a38aff, #7bffdf);
+  transform: scaleX(var(--level, 0));
+  transition: transform 0.08s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .soundbars {
+    visibility: hidden;
+  }
+}

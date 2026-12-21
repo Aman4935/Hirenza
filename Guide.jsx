@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 
-export default function Guide({ mode }) {
+export default function Guide({ mode, meter }) {
   const mount = useRef(null),
     state = useRef(mode);
   const [flat, setFlat] = useState(false);
@@ -108,7 +108,11 @@ export default function Guide({ mode }) {
       );
       eyes.forEach((e) => (e.scale.y = t % 4 > 3.85 ? 0.12 : 1));
       mouth.scale.y =
-        state.current === "Speaking" ? 1 + 0.63 * Math.sin(t * 15) : 0.68;
+        state.current === "Speaking"
+          ? 0.15 + 1.55 * (meter?.current || 0)
+          : 0.68;
+      mouth.scale.x =
+        state.current === "Speaking" ? 1 - 0.22 * (meter?.current || 0) : 1;
       stars.forEach((s, i) => {
         const a = i * 2.4 + t * 0.28;
         s.position.set(
