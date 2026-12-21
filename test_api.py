@@ -151,3 +151,49 @@ class Flow(unittest.TestCase):
         self.c.post("/api/login", json=self.user)
         self.assertEqual(manage("delete").status_code, 200)
         self.assertEqual(self.c.post("/api/login", json=self.user).status_code, 401)
+
+    @patch.dict(os.environ, GROQ_API_KEY="gsk_dummy")
+    @patch("speech.httpx.post")
+    def test_voice(self, post):
+        import speech
+
+        prompt = "Why do you choose this design? " * 18
+        pieces = speech.chunks(prompt)
+        self.assertTrue(all(0 < len(x) <= 190 for x in pieces))
+        self.assertEqual(" ".join(pieces), prompt.strip())
+        url = "/api/interviews/" + self.start().json()["id"]
+        self.assertEqual(
+            self.c.post(url + "/speech", json={"index": 1}).status_code, 409
+        )
+        self.assertEqual(
+            self.c.post(
+                url + "/speech", json={"index": 0, "voice": "unknown"}
+            ).status_code,
+            422,
+        )
+        self.assertEqual(
+            self.c.post(
+                url + "/transcript?index=0", files={"file": ("x", b"junk")}
+            ).status_code,
+            422,
+        )
+        post.assert_not_called()
+        post.return_value = httpx.Response(200, content=b"RIFF-test")
+        r = self.c.post(url + "/speech", json={"index": 0})
+        self.assertEqual(r.content, b"RIFF-test")
+        self.assertEqual(r.headers["x-parts"], "1")
+        self.assertIn("duplicate", post.call_args.kwargs["json"]["input"])
+        post.return_value = httpx.Response(200, json={"text": "A set."})
+        r = self.c.post(
+            url + "/transcript?index=0", files={"file": ("a.wav", b"RIFF0000WAVE")}
+        )
+        self.assertEqual(r.json(), {"text": "A set."})
+        self.assertEqual(self.c.get(url).json()["answers"], [])
+        post.return_value = httpx.Response(429)
+        self.assertEqual(
+            self.c.post(url + "/speech", json={"index": 0}).status_code, 429
+        )
+        self.c.post("/api/register", json={**self.user, "name": uuid4().hex})
+        self.assertEqual(
+            self.c.post(url + "/speech", json={"index": 0}).status_code, 404
+        )

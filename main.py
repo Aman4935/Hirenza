@@ -29,6 +29,7 @@ from sqlalchemy import (
 from sqlalchemy.exc import IntegrityError
 
 import coach
+import speech
 
 on_vercel = os.getenv("VERCEL") == "1"
 database_url = os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL")
@@ -255,6 +256,7 @@ def dashboard(name=Depends(account)):
         name=name,
         roles=list(coach.BANK),
         ai=bool(coach.provider()[0]),
+        voice=bool(speech.key()),
         history=sorted(history, key=lambda x: x["created"], reverse=True),
     )
 
@@ -418,3 +420,47 @@ def manage(
             c.execute(users.delete().where(users.c.name == name))
     response.delete_cookie("hirenza")
     return {"ok": True}
+
+
+class Narration(BaseModel):
+    index: int = Field(ge=0, le=4)
+    part: int = Field(default=0, ge=0, le=30)
+    voice: Literal["hannah", "troy"] = "hannah"
+
+
+def active_question(sid, name, index, kind):
+    with db.begin() as c:
+        data = c.scalar(
+            select(sessions.c.data).where(owned(sid, name)).with_for_update()
+        )
+        if not data:
+            raise HTTPException(404, "Interview not found.")
+        if data["report"] or len(data["answers"]) != index:
+            raise HTTPException(409, "Reopen the current question.")
+        # Count retries atomically using the current session version.
+        counter = f"{kind}_{index}"
+        data[counter] = data.get(counter, 0) + 1
+        if data[counter] > (6 if kind == "recording" else 30):
+            raise HTTPException(
+                429, "Voice retry limit reached for this question. Type your answer."
+            )
+        row = c.execute(
+            sessions.update()
+            .where(owned(sid, name), sessions.c.version == index)
+            .values(data=data)
+        )
+        if row.rowcount != 1:
+            raise HTTPException(409, "Question already answered.")
+    return data["questions"][index]["prompt"]
+
+
+@app.post("/api/interviews/{sid}/speech")
+def speak_question(sid: str, body: Narration, name=Depends(account)):
+    prompt = active_question(sid, name, body.index, "speech")
+    return speech.narrate(prompt, body.part, body.voice)
+
+
+@app.post("/api/interviews/{sid}/transcript")
+def transcript(sid: str, index: int, file: bytes = File(), name=Depends(account)):
+    active_question(sid, name, index, "recording")
+    return speech.transcribe(file)
