@@ -301,12 +301,19 @@ function Interview({ session: s, run, busy, setSession }) {
   const [text, setText] = useState(""),
     [mode, setMode] = useState(""),
     [hint, setHint] = useState("");
-  const recognition = useRef(null),
+  const playback = useRef(null),
+    timer = useRef(null),
+    recognition = useRef(null),
     index = s.answers.length,
     q = s.questions[index];
   const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
   function stop() {
-    window.speechSynthesis?.cancel();
+    clearTimeout(timer.current);
+    if (playback.current) {
+      playback.current.onend = playback.current.onerror = null;
+      playback.current = null;
+      window.speechSynthesis?.cancel();
+    }
     const rec = recognition.current;
     if (rec) {
       rec.onresult = rec.onend = rec.onerror = null;
@@ -318,14 +325,41 @@ function Interview({ session: s, run, busy, setSession }) {
   useEffect(() => () => stop(), []);
   function speak() {
     stop();
+    setHint("");
     const voice = new SpeechSynthesisUtterance(q.prompt);
+    playback.current = voice;
+    voice.lang = "en-IN";
     voice.onend = () => setMode("");
     voice.onerror = () => {
       setMode("");
-      setHint("Audio unavailable. Read the question below.");
+      setHint(
+        "Audio unavailable. Check your device’s English speech voices or read the prompt on screen.",
+      );
     };
     setMode("Speaking");
-    speechSynthesis.speak(voice);
+    try {
+      speechSynthesis.speak(voice);
+    } catch {
+      voice.onerror();
+    }
+  }
+  function finishVoice() {
+    const rec = recognition.current;
+    if (!rec) {
+      stop();
+      return;
+    }
+    setMode("Finishing");
+    timer.current = setTimeout(() => {
+      stop();
+      setHint("Dictation timed out. Review the last words before submitting.");
+    }, 8000);
+    try {
+      rec.stop();
+    } catch {
+      stop();
+      setHint("Dictation stopped. Review your answer.");
+    }
   }
   function listen() {
     stop();
@@ -340,11 +374,28 @@ function Interview({ session: s, run, busy, setSession }) {
           setText((t) => (t + " " + words).trim().slice(0, 12000));
       }
     };
-    rec.onerror = () =>
+    const ended = () => {
+      clearTimeout(timer.current);
+      recognition.current = null;
+      setMode("");
+    };
+    rec.onerror = (e) => {
+      const messages = {
+        "not-allowed":
+          "Microphone access blocked. Allow it in browser settings or type instead.",
+        "audio-capture": "No microphone detected. Connect one or type instead.",
+        "no-speech": "No speech detected. Try dictating again or type instead.",
+        network:
+          "The browser speech service is unavailable. Try again or type instead.",
+      };
       setHint(
-        "Dictation unavailable. Check microphone permission or type instead.",
+        messages[e.error] ||
+          "Dictation unavailable. Try another browser or type instead.",
       );
-    rec.onend = () => setMode("");
+      rec.onend = null;
+      ended();
+    };
+    rec.onend = ended;
     try {
       rec.start();
       setMode("Listening");
@@ -359,8 +410,12 @@ function Interview({ session: s, run, busy, setSession }) {
         <Guide mode={mode} />
         <nav className="controls">
           {mode ? (
-            <button className="quiet" onClick={stop}>
-              Stop audio
+            <button
+              className="quiet"
+              disabled={mode === "Finishing"}
+              onClick={finishVoice}
+            >
+              {mode === "Finishing" ? "Finishing transcript…" : "Stop audio"}
             </button>
           ) : (
             <>
@@ -377,7 +432,7 @@ function Interview({ session: s, run, busy, setSession }) {
             </>
           )}
         </nav>
-        <p>
+        <p role="status">
           {hint ||
             (Speech
               ? "Your browser may send speech to its voice service. Review the transcript before submitting."
@@ -410,7 +465,9 @@ function Interview({ session: s, run, busy, setSession }) {
           submitted answers are saved.
         </p>
         <button
-          disabled={!text.trim() || busy || mode === "Listening"}
+          disabled={
+            !text.trim() || busy || mode === "Listening" || mode === "Finishing"
+          }
           onClick={() => {
             stop();
             run(async () =>

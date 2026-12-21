@@ -9,6 +9,7 @@ tmp = tempfile.TemporaryDirectory()
 os.environ["DATABASE_URL"] = os.getenv("TEST_DB", f"sqlite:///{tmp.name}/test.sqlite")
 os.environ["SECURE_COOKIE"] = "0"
 os.environ.pop("AI_API_KEY", None)
+os.environ.pop("GROQ_API_KEY", None)
 os.environ.pop("INVITE_CODE", None)
 import httpx
 from fastapi.testclient import TestClient
@@ -99,3 +100,30 @@ class Flow(unittest.TestCase):
             self.c.post("/api/resume", files={"file": ("empty.pdf", b"")}).status_code,
             422,
         )
+
+    @patch.dict(os.environ, GROQ_API_KEY="gsk_dummy", AI_MODEL="gpt-4o-mini", AI_URL="")
+    @patch("coach.httpx.post")
+    def test_groq(self, post):
+        self.assertTrue(self.c.get("/api/dashboard").json()["ai"])
+        post.return_value = httpx.Response(
+            429, request=httpx.Request("POST", "https://example.org")
+        )
+        self.assertEqual(self.start(ai=True).status_code, 429)
+        self.assertEqual(
+            post.call_args.args[0], "https://api.groq.com/openai/v1/chat/completions"
+        )
+        self.assertEqual(post.call_args.kwargs["json"]["model"], "openai/gpt-oss-120b")
+        self.assertEqual(self.c.get("/api/dashboard").json()["history"], [])
+
+    def test_guided_drill_excludes_code(self):
+        from coach import assess
+
+        report = assess(
+            dict(
+                ai=False,
+                answers=["Two words", "code"],
+                questions=[dict(tip="Expand."), dict(code=True, tip="Code.")],
+            )
+        )
+        self.assertIn("question 1,", report["practice"])
+        self.assertIn("Expand.", report["practice"])

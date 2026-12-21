@@ -251,7 +251,7 @@ def dashboard(name=Depends(account)):
     return dict(
         name=name,
         roles=list(coach.BANK),
-        ai=bool(os.getenv("AI_API_KEY")),
+        ai=bool(coach.provider()[0]),
         history=sorted(history, key=lambda x: x["created"], reverse=True),
     )
 

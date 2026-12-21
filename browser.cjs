@@ -13,6 +13,24 @@ const assert = require("node:assert/strict");
       page.setDefaultTimeout(8000);
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
+      await page.addInitScript(() => {
+        window.SpeechRecognition = class {
+          start() {}
+          abort() {}
+          stop() {
+            setTimeout(() => {
+              const result = [{ transcript: "final spoken words" }];
+              result.isFinal = true;
+              this.onresult({ resultIndex: 0, results: [result] });
+              this.onend();
+            }, 150);
+          }
+        };
+        window.speechSynthesis.speak = (voice) => {
+          window.spoken = voice.text;
+          voice.onend();
+        };
+      });
       await page.goto("http://127.0.0.1:8000");
       const click = (name) =>
         page.getByRole("button", { name }).first().click();
@@ -28,6 +46,19 @@ const assert = require("node:assert/strict");
       await click("Start interview");
       for (let i = 0; i < 5; i++) {
         await page.getByText(new RegExp(i + 1 + " / 5")).waitFor();
+        if (i === 0) {
+          await click("Read aloud");
+          assert.equal(
+            await page.evaluate(() => window.spoken),
+            await page.locator("h2").innerText(),
+          );
+          await click("Dictate");
+          await click("Stop audio");
+          await page.waitForFunction(
+            () =>
+              document.querySelector("textarea").value === "final spoken words",
+          );
+        }
         if (i === 1) {
           await page.reload();
           await click("Resume");

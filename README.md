@@ -74,3 +74,9 @@ Run the last command against a disposable local server on port 8000 with no sign
 Import this repository with the FastAPI framework preset. The build command in vercel.json bundles React into public/assets. Connect a PostgreSQL database and supply DATABASE_URL or POSTGRES_URL before deploying. The app requires external storage on Vercel and enables secure cookies automatically. Use INVITE_CODE for a restricted preview. AI_API_KEY remains optional. Verify /health and test sign-in after deployment.
 
 After editing JSX, run `npm run build` and commit public/assets/bundle.js alongside the source. Vercel serves this tracked file directly.
+
+## Groq coaching
+
+For Groq, set GROQ_API_KEY in the server environment and redeploy. Alternatively use AI_API_KEY with a Groq key beginning with gsk_. AI_API_KEY takes priority when both are set. Groq uses its chat completions endpoint and defaults to openai/gpt-oss-120b. Remove conflicting model overrides. Keep credentials in the hosting provider's secret settings. Enable AI coaching on a new interview to use the provider.
+
+Browser tests simulate speech events, including a transcript arriving after Stop. Verify device audio separately using a real browser with English speech voices and microphone permission.

@@ -35,16 +35,33 @@ class Feedback(BaseModel):
     practice: Text
 
 
+GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+OPENAI_URL = "https://api.openai.com/v1/chat/completions"
+
+
+def provider():
+    """Resolve settings on the server. Never forward a Groq key to the OpenAI default."""
+    generic = os.getenv("AI_API_KEY", "").strip()
+    key = generic or os.getenv("GROQ_API_KEY", "").strip()
+    url = os.getenv("AI_URL", "").strip()
+    model = os.getenv("AI_MODEL", "").strip()
+    if key and (key.startswith("gsk_") or not generic or url == GROQ_URL):
+        if not model or model == "gpt-4o-mini":
+            model = "openai/gpt-oss-120b"
+        return key, GROQ_URL, model
+    return key, url or OPENAI_URL, model or "gpt-4o-mini"
+
+
 def generate(schema, task, data):
-    key = os.getenv("AI_API_KEY")
+    key, url, model = provider()
     if not key:
         raise HTTPException(503, "AI is disabled. Choose guided practice.")
     try:
         response = httpx.post(
-            os.getenv("AI_URL", "https://api.openai.com/v1/chat/completions"),
+            url,
             headers={"Authorization": f"Bearer {key}"},
             json={
-                "model": os.getenv("AI_MODEL", "gpt-4o-mini"),
+                "model": model,
                 "response_format": {"type": "json_object"},
                 "messages": [
                     {
@@ -63,6 +80,22 @@ def generate(schema, task, data):
         return schema.model_validate_json(
             response.json()["choices"][0]["message"]["content"]
         ).model_dump()
+    except httpx.HTTPStatusError as exc:
+        status = exc.response.status_code
+        if status == 429:
+            raise HTTPException(
+                429,
+                "AI usage limit reached. Wait before retrying or choose guided practice.",
+            ) from None
+        if status in (401, 403):
+            raise HTTPException(
+                502,
+                "AI provider rejected the server credentials. Contact the site owner.",
+            ) from None
+        raise HTTPException(
+            502,
+            "AI provider rejected the request or is unavailable. Retry or choose guided practice.",
+        ) from None
     except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
         raise HTTPException(
             502, "AI request failed. Retry or use guided practice."
@@ -114,8 +147,9 @@ def assess(session):
             session,
         )
     counts = [len(a.split()) for a in session["answers"]]
-    shortest = counts.index(min(counts)) + 1
+    spoken = [i for i, q in enumerate(session["questions"]) if not q.get("code")]
+    shortest = min(spoken, key=counts.__getitem__)
     return {
-        "practice": f"Revisit question {shortest}, your shortest response. Check it against the notes and add a concrete example if useful.",
+        "practice": f"Revisit question {shortest + 1}, your shortest non-code response. {session['questions'][shortest]['tip']}",
         "words": sum(counts),
     }
