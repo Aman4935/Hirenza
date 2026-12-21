@@ -72,3 +72,5 @@ Run the last command against a disposable local server on port 8000 with no sign
 ## Vercel
 
 Import this repository with the FastAPI framework preset. The build command in vercel.json bundles React into public/assets. Connect a PostgreSQL database and supply DATABASE_URL or POSTGRES_URL before deploying. The app requires external storage on Vercel and enables secure cookies automatically. Use INVITE_CODE for a restricted preview. AI_API_KEY remains optional. Verify /health and test sign-in after deployment.
+
+After editing JSX, run `npm run build` and commit public/assets/bundle.js alongside the source. Vercel serves this tracked file directly.
