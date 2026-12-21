@@ -4,7 +4,7 @@
 !Guide.jsx
 !public
 !public/**
-public/bundle.js
+public/assets/bundle.js
 !main.py
 !coach.py
 !questions.json

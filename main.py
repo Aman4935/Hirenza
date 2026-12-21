@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from pypdf import PdfReader
@@ -29,7 +29,11 @@ from sqlalchemy.exc import IntegrityError
 
 import coach
 
-database_url = os.getenv("DATABASE_URL", "sqlite:///hirenza.sqlite")
+on_vercel = os.getenv("VERCEL") == "1"
+database_url = os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL")
+if on_vercel and not database_url:
+    raise RuntimeError("Connect PostgreSQL and set DATABASE_URL before deployment.")
+database_url = database_url or "sqlite:///hirenza.sqlite"
 if database_url.startswith(("postgresql://", "postgres://")):
     database_url = "postgresql+psycopg://" + database_url.split("://", 1)[1]
 db = create_engine(database_url, pool_pre_ping=True)
@@ -66,7 +70,8 @@ async def lifespan(app):
 
 
 app = FastAPI(title="Hirenza", lifespan=lifespan)
-app.mount("/assets", StaticFiles(directory=public), name="assets")
+if not on_vercel:
+    app.mount("/assets", StaticFiles(directory=public / "assets"), name="assets")
 
 
 @app.middleware("http")
@@ -90,6 +95,8 @@ async def invalid(request, exc):
 
 @app.get("/")
 def home():
+    if on_vercel:
+        return RedirectResponse("/index.html")
     return FileResponse(public / "index.html")
 
 
@@ -176,7 +183,7 @@ def authenticate(body: Credentials, request: Request, response: Response):
         "hirenza",
         key,
         httponly=True,
-        secure=os.getenv("SECURE_COOKIE") == "1",
+        secure=on_vercel or os.getenv("SECURE_COOKIE") == "1",
         samesite="lax",
         max_age=604800,
     )

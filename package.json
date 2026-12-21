@@ -2,7 +2,7 @@
   "name": "hirenza",
   "private": true,
   "scripts": {
-    "build": "esbuild src.jsx --bundle --minify --outfile=public/bundle.js",
+    "build": "esbuild src.jsx --bundle --minify --outfile=public/assets/bundle.js",
     "test": "node offline/test.cjs"
   },
   "dependencies": {
