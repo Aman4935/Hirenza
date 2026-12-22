@@ -2,6 +2,7 @@ const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
 (async () => {
   const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH,
     args: [
       "--enable-unsafe-swiftshader",
       "--use-fake-device-for-media-stream",
@@ -47,6 +48,16 @@ const assert = require("node:assert/strict");
         (await page.locator("canvas").count()) ? "WebGL" : "fallback",
       );
       await click("Create account");
+      await page
+        .locator("input[type=file]")
+        .setInputFiles({
+          name: "resume.txt",
+          mimeType: "text/plain",
+          buffer: Buffer.from(
+            "Built QuotaLeaf in Python.\nImplemented Redis caching.",
+          ),
+        });
+      await page.getByText(/Text extracted/).waitFor();
       await click("Start interview");
       for (let i = 0; i < 5; i++) {
         await page.getByText(new RegExp(i + 1 + " / 5")).waitFor();
@@ -81,7 +92,7 @@ const assert = require("node:assert/strict");
         }
         if (i === 1) {
           await page.reload();
-          await click("Resume");
+          await page.getByRole("button", { name: "Resume", exact: true }).click();
         }
         await page.fill("textarea", "A <b>test</b> answer");
         assert.ok(
@@ -93,6 +104,10 @@ const assert = require("node:assert/strict");
       }
       await page.getByText("Interview complete.").waitFor();
       assert.equal(await page.locator("article").count(), 5);
+      assert.equal(await page.getByText("Answer feedback").count(), 5);
+      assert.equal(await page.locator(".breakdown a").count(), 5);
+      assert.match(await page.locator("#answer-0").innerText(), /QuotaLeaf/);
+      assert.match(await page.locator("#answer-2").innerText(), /Redis/);
       await click("Sign out");
       await click("Already registered");
       await page.fill("[name=name]", name);

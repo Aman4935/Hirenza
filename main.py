@@ -1,16 +1,18 @@
-from typing import Literal
 import hashlib
 import hmac
 import os
 import secrets
 import time
+import zipfile
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
+from typing import Literal
 from uuid import uuid4
+from xml.etree import ElementTree
 
-from fastapi import Depends, FastAPI, File, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -201,18 +203,40 @@ def logout(request: Request, response: Response):
 
 
 @app.post("/api/resume")
-def resume(file: bytes = File(), name=Depends(account)):
-    if len(file) > 2_000_000:
-        raise HTTPException(413, "Use a PDF under 2 MB.")
+def resume(file: UploadFile = File(), name=Depends(account)):
+    raw = file.file.read(2_000_001)
+    if len(raw) > 2_000_000:
+        raise HTTPException(413, "Choose a resume up to 2 MB.")
+    ext = Path(file.filename or "").suffix.lower()
+    if ext not in {".pdf", ".docx", ".txt"}:
+        raise HTTPException(422, "Choose PDF, DOCX or TXT.")
     try:
-        text = "\n".join(
-            page.extract_text() or "" for page in PdfReader(BytesIO(file)).pages[:4]
-        )
-        if not text.strip():
+        truncated = False
+        if ext == ".pdf":
+            pages = PdfReader(BytesIO(raw)).pages
+            truncated = len(pages) > 4
+            text = "\n".join(page.extract_text() or "" for page in pages[:4])
+        elif ext == ".docx":
+            with zipfile.ZipFile(BytesIO(raw)) as archive:
+                with archive.open("word/document.xml") as document:
+                    xml = document.read(4_000_001)
+            if len(xml) > 4_000_000 or b"<!DOCTYPE" in xml or b"\0" in xml:
+                raise ValueError()
+            root = ElementTree.fromstring(xml)
+            text = "\n".join(
+                "".join(t.text or "" for t in p.iterfind(".//{*}t"))
+                for p in root.iterfind(".//{*}p")
+            )
+        else:
+            text = raw.decode("utf-8-sig")
+        text = text.strip()
+        if not text or "\0" in text:
             raise ValueError()
-        return {"text": text.strip()[:6000]}
+        return {"text": text[:6000], "truncated": truncated or len(text) > 6000}
     except Exception:
-        raise HTTPException(422, "Unreadable PDF. Paste resume text instead.") from None
+        raise HTTPException(
+            422, "No readable text. Paste your experience or upload a text-based file."
+        ) from None
 
 
 class Setup(BaseModel):

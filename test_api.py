@@ -59,7 +59,10 @@ class Flow(unittest.TestCase):
         for i in range(5):
             self.assertEqual(answer(i, "My example").status_code, 200)
             self.assertEqual(answer(i, "duplicate").status_code, 409)
-        self.assertEqual(self.c.get(url).json()["report"]["words"], 10)
+        report = self.c.get(url).json()["report"]
+        self.assertEqual(report["words"], 10)
+        self.assertEqual(len(report["reviews"]), 5)
+        self.assertEqual(report["points"], sum(r["points"] for r in report["reviews"]))
         self.assertEqual(self.c.delete(url).status_code, 204)
 
     @patch.dict(os.environ, AI_API_KEY="test")
@@ -80,6 +83,10 @@ class Flow(unittest.TestCase):
             if i == 4:
                 post.return_value = result(
                     dict(
+                        reviews=[
+                            dict(points=i, feedback="Reason", next_step="Test")
+                            for i in (0, 10, 17, 20, 19)
+                        ],
                         technical=7,
                         clarity=8,
                         evidence=9,
@@ -91,7 +98,54 @@ class Flow(unittest.TestCase):
             response = self.c.post(
                 url + "/answers", json={"index": i, "answer": "example"}
             )
-        self.assertEqual(response.json()["report"]["technical"], 7)
+        report = response.json()["report"]
+        self.assertEqual(report["technical"], 7)
+        self.assertEqual((report["points"], report["rating"]), (66, 3.3))
+        self.assertEqual(len(report["reviews"]), 5)
+
+    def test_resume_files(self):
+        from io import BytesIO
+        from zipfile import ZipFile
+
+        archive = BytesIO()
+        with ZipFile(archive, "w") as z:
+            z.writestr(
+                "word/document.xml", "<document><p><t>Built Redis</t></p></document>"
+            )
+
+        def upload(name, content):
+            return self.c.post("/api/resume", files={"file": (name, content)})
+
+        self.assertEqual(
+            upload("cv.docx", archive.getvalue()).json()["text"], "Built Redis"
+        )
+        self.assertTrue(upload("cv.txt", b"X" * 6001).json()["truncated"])
+        self.assertEqual(upload("cv.docx", b"invalid").status_code, 422)
+        self.assertEqual(upload("cv.txt", b"X" * 2000001).status_code, 413)
+        self.assertEqual(upload("cv.exe", b"invalid").status_code, 422)
+
+    @patch("coach.generate")
+    def test_resume_ai(self, generate):
+        generate.return_value = {
+            k: dict(prompt="Redis " + k, tip="Explain")
+            for k in ("project", "technical", "coding", "teamwork")
+        }
+        data = self.start(ai=True, resume="Built Redis").json()
+        self.assertEqual(generate.call_args.args[2]["resume"], "Built Redis")
+        self.assertEqual(data["questions"], [dict(prompt="Redis project")])
+        self.assertNotIn("resume", data)
+
+    def test_checklist(self):
+        from coach import guided_review
+
+        question = dict(prompt="Describe caching", tip="Explain")
+        self.assertEqual(guided_review(question, "No idea")["points"], 0)
+        self.assertEqual(
+            guided_review(question, "I used caching because it reduced latency by 50%")[
+                "points"
+            ],
+            20,
+        )
 
     @patch.dict(os.environ, INVITE_CODE="private")
     def test_invite_and_invalid_pdf(self):

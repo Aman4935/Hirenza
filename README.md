@@ -8,8 +8,10 @@ Create an account, select Software Engineer, Machine Learning Engineer or Fronte
 
 | Mode | Behavior |
 | --- | --- |
-| Guided | No provider needed. Uses prepared prompts, a resume excerpt if provided, a fixed follow-up, word counts and review notes. |
-| AI | Opt in per interview. Generates an opening question, adapts the follow-up to your response and provides technical, clarity and evidence scores with a practice drill. Other prompts are curated. |
+| Guided | No provider needed. Uses resume excerpts in prepared questions, a fixed follow-up and a structure checklist. Each detected marker earns 5 points. The checklist cannot judge accuracy. |
+| AI | Opt in per interview. With a resume, AI generates project, technical, coding and teamwork questions. Without one, only the opener and follow-up are generated. AI reviews all five answers and suggests a drill. |
+
+New reports show feedback and a next step for each answer. Five answers earn up to 20 points each. The rating out of five equals total points divided by 20. AI awards up to 10 for correctness and relevance, 5 for clarity and 5 for supporting evidence or tests.
 
 Use a supported browser on localhost or HTTPS for speech features. Dictation is optional and may use a browser vendor's service. Hirenza saves submitted text, not audio. Code is reviewed as text and never executed. AI feedback is for practice only.
 
@@ -52,7 +54,7 @@ Open http://127.0.0.1:8000. Use docker compose down to stop. The records volume 
 ## Data and operational limits
 
 - Passwords use salted scrypt. Login cookies expire in seven days. Interviews are account-scoped. Delete a session from the dashboard. Unsaved drafts disappear on navigation.
-- Text PDFs up to 2 MB are parsed on the server for up to four pages and 6,000 characters. No OCR. Original files are not retained by the app. Prompts may quote resume text. AI mode sends resume text and answers to the configured provider. Remove sensitive details first.
+- Upload a text PDF (first four pages), DOCX or UTF-8 TXT up to 2 MB. Review and edit up to 6,000 extracted characters or paste text directly. No OCR. Original files are not retained by the app. Prompts may quote resume text. AI mode sends resume text and answers to the configured provider. Remove sensitive details first.
 - Before public access, configure request size limits at ingress, rate limits for signup, login, uploads and AI calls, provider spending caps, database backups and retention. Restrict uploads to trusted users until PDF parsing is isolated. This version has no email-based reset, email verification or automated database migrations.
 - If the provider fails, retry the same answer. A failed AI request does not advance the session. A guided interview remains available separately.
 

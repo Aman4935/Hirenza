@@ -222,6 +222,8 @@ function Auth({ run, home, busy }) {
 }
 function Dashboard({ user, run, setSession, busy, home, setUser }) {
   const [resume, setResume] = useState(""),
+    [uploadNote, setUploadNote] = useState(""),
+    [paste, setPaste] = useState(false),
     [ai, setAI] = useState(false);
   const completed = user.history.filter((h) => h.report).length;
   return (
@@ -288,36 +290,84 @@ function Dashboard({ user, run, setSession, busy, home, setUser }) {
             Read every question aloud{" "}
             {user.voice ? "via Groq (shares prompts)" : ""}
           </label>
-          <details>
-            <summary>Use a resume (optional)</summary>
+          <div className="resume-box">
             <label>
-              Text PDF · up to 2 MB, first 4 pages
+              Upload resume <span>· optional</span>
               <input
                 type="file"
-                accept=".pdf"
+                disabled={busy}
+                accept=".pdf,.docx,.txt"
                 onChange={(e) => {
                   const file = e.target.files[0];
                   if (!file) return;
-                  const data = new FormData();
-                  data.append("file", file);
+                  e.target.value = "";
+                  setResume("");
+                  setUploadNote("");
+                  setPaste(true);
                   run(async () => {
-                    if (file.size > 2000000) throw Error("PDF exceeds 2 MB.");
-                    setResume((await api("resume", data)).text);
+                    if (file.size > 2000000)
+                      throw Error("Choose a file up to 2 MB.");
+                    const data = new FormData();
+                    data.append("file", file);
+                    const result = await api("resume", data);
+                    setResume(result.text);
+                    setUploadNote(
+                      file.name +
+                        (result.truncated
+                          ? " · Shortened. Review the excerpt below."
+                          : " · Text extracted"),
+                    );
                   });
                 }}
               />
             </label>
-            <textarea
-              aria-label="Resume"
-              value={resume}
-              maxLength={6000}
-              onChange={(e) => setResume(e.target.value)}
-              placeholder="Paste relevant experience. Remove contact details."
-            />
-            <p>
-              Review the text before starting. Questions may quote your resume.
-            </p>
-          </details>
+            <p>PDF, DOCX or TXT · 2 MB · First 4 PDF pages</p>
+            {paste ? (
+              <>
+                <div role="status">{uploadNote}</div>
+                <textarea
+                  aria-label="Resume"
+                  value={resume}
+                  disabled={busy}
+                  maxLength={6000}
+                  onChange={(e) => setResume(e.target.value)}
+                  placeholder="Paste relevant projects, skills and experience."
+                />
+                <div className="row">
+                  <span>{resume.length} / 6000</span>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    className="quiet"
+                    onClick={() => {
+                      setResume("");
+                      setUploadNote("");
+                      setPaste(false);
+                    }}
+                  >
+                    Remove
+                  </button>
+                </div>
+                <p>
+                  Remove contact details before starting. Questions can quote
+                  your resume and are saved with your answers.
+                </p>
+              </>
+            ) : (
+              <button
+                className="quiet"
+                type="button"
+                onClick={() => setPaste(true)}
+              >
+                Paste experience
+              </button>
+            )}
+            {resume.trim() && (
+              <strong>
+                Resume interview · 4 tailored questions + 1 follow-up
+              </strong>
+            )}
+          </div>
           <label>
             <input
               type="checkbox"
@@ -330,7 +380,7 @@ function Dashboard({ user, run, setSession, busy, home, setUser }) {
           <p>
             {ai
               ? "Job focus, resume text and answers will be sent to the configured AI provider for questions and feedback."
-              : "Guided practice uses prepared prompts and coaching notes. No AI scores."}{" "}
+              : "Guided practice scores answer structure with a checklist. Enable AI coaching for a review of correctness and relevance."}{" "}
             Submitted answers are saved in your account.
           </p>
           <button disabled={busy}>Start interview →</button>
@@ -348,6 +398,8 @@ function Dashboard({ user, run, setSession, busy, home, setUser }) {
             <strong>{h.role}</strong>
             <p>
               {new Date(h.created).toLocaleString()} · {h.ai ? "AI" : "Guided"}
+              {h.report?.points != null &&
+                ` · ${h.report.points}/100 · ★ ${h.report.rating}/5`}
             </p>
           </div>
           <nav>
@@ -493,7 +545,9 @@ function InterviewTurn({
     stop();
     run(async () => {
       try {
-        setSession(await api("interviews/" + s.id + "/answers", { index, answer }));
+        setSession(
+          await api("interviews/" + s.id + "/answers", { index, answer }),
+        );
       } catch (error) {
         switchHands(false);
         throw error;
@@ -900,6 +954,31 @@ function Report({ session: s, run, home }) {
         {s.role} · {s.ai ? "AI COACHING" : "GUIDED PRACTICE"}
       </small>
       <h1>Interview complete.</h1>
+      {r.reviews && (
+        <section className="result-card">
+          <div className="result-top">
+            <div>
+              <strong>{r.points}/100</strong> points
+            </div>
+            <div>★ {r.rating}/5 rating</div>
+          </div>
+          <p>
+            {s.ai
+              ? "AI evaluation of relevance, correctness, clarity and evidence."
+              : "Guided checklist · 5 points per detected marker. This cannot verify accuracy or run code."}{" "}
+            Each answer is worth 20 points.
+          </p>
+          <div className="breakdown">
+            {r.reviews.map((review, i) => (
+              <a key={i} href={`#answer-${i}`}>
+                Q{i + 1}
+                <br />
+                {review.points}/20
+              </a>
+            ))}
+          </div>
+        </section>
+      )}
       <section>
         {s.ai ? (
           <>
@@ -947,11 +1026,23 @@ function Report({ session: s, run, home }) {
         </button>
       </nav>
       {s.questions.map((q, i) => (
-        <section key={i}>
-          <small>QUESTION 0{i + 1}</small>
+        <section key={i} id={`answer-${i}`}>
+          <small>
+            QUESTION 0{i + 1}
+            {r.reviews && ` · ${r.reviews[i].points}/20 points`}
+          </small>
           <h2>{q.prompt}</h2>
           <article>{s.answers[i]}</article>
-          <aside>{q.tip}</aside>
+          {r.reviews ? (
+            <aside>
+              <strong>Answer feedback</strong>
+              <p>{r.reviews[i].feedback}</p>
+              <strong>Try next</strong>
+              <div>{r.reviews[i].next_step}</div>
+            </aside>
+          ) : (
+            <aside>{q.tip}</aside>
+          )}
         </section>
       ))}
     </>
