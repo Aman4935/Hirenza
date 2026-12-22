@@ -17,6 +17,7 @@ const assert = require("node:assert/strict");
       });
       page.setDefaultTimeout(16000);
       const errors = [];
+      page.on("pageerror", (e) => console.log(e.message));
       page.on("pageerror", (e) => errors.push(e.message));
       await page.addInitScript(() => {
         window.SpeechRecognition = class {
@@ -48,25 +49,37 @@ const assert = require("node:assert/strict");
         (await page.locator("canvas").count()) ? "WebGL" : "fallback",
       );
       await click("Create account");
-      await page
-        .locator("input[type=file]")
-        .setInputFiles({
-          name: "resume.txt",
-          mimeType: "text/plain",
-          buffer: Buffer.from(
-            "Built QuotaLeaf in Python.\nImplemented Redis caching.",
-          ),
-        });
+      await page.locator("input[type=file]").setInputFiles({
+        name: "resume.txt",
+        mimeType: "text/plain",
+        buffer: Buffer.from(
+          "Built QuotaLeaf in Python.\nImplemented Redis caching.",
+        ),
+      });
       await page.getByText(/Text extracted/).waitFor();
+      await page.evaluate(() => {
+        window.realCamera = navigator.mediaDevices.getUserMedia.bind(
+          navigator.mediaDevices,
+        );
+        navigator.mediaDevices.getUserMedia = async () => {
+          throw new Error("denied");
+        };
+      });
       await click("Start interview");
-      for (let i = 0; i < 5; i++) {
-        await page.getByText(new RegExp(i + 1 + " / 5")).waitFor();
+      await page.getByRole("alert").waitFor();
+      assert.equal(await page.locator(".studio").count(), 0);
+      await page.evaluate(() => {
+        navigator.mediaDevices.getUserMedia = window.realCamera;
+      });
+      await click("Start interview");
+      await page.getByText(/Time left/).waitFor();
+      for (let i = 0; i < 17; i++) {
+        await page.getByText(new RegExp(i + 1 + " / 17")).waitFor();
         await page.waitForFunction(
           () =>
             window.spoken === document.querySelector("section h2")?.innerText,
         );
         if (i === 0) {
-          await click("Preview my camera");
           await page.waitForFunction(
             () => document.querySelector("video")?.videoWidth > 0,
           );
@@ -76,7 +89,14 @@ const assert = require("node:assert/strict");
                 .querySelector("video")
                 .srcObject.getVideoTracks()[0]),
           );
-          await click("Turn camera off");
+          await page.fill("textarea", "draft");
+          await page.evaluate(() => window.cam.stop());
+          await page.getByText("Reconnect camera").waitFor();
+          assert.equal(await page.locator("textarea").isVisible(), false);
+          await click("Reconnect camera");
+          await page.locator("textarea").waitFor();
+          assert.equal(await page.locator("textarea").inputValue(), "draft");
+          await page.fill("textarea", "");
           await page.waitForFunction(() => window.cam.readyState === "ended");
           await click("Read aloud");
           assert.equal(
@@ -92,20 +112,28 @@ const assert = require("node:assert/strict");
         }
         if (i === 1) {
           await page.reload();
-          await page.getByRole("button", { name: "Resume", exact: true }).click();
+          await page
+            .getByRole("button", { name: "Resume", exact: true })
+            .click();
         }
-        await page.fill("textarea", "A <b>test</b> answer");
+        if (i === 8 || i === 16) {
+          const code = page.locator(".cm-content");
+          await code.focus();
+          await page.keyboard.type("def solve(): return 42");
+          await page.selectOption(".ide select", "JavaScript");
+          assert.match(await code.innerText(), /return 42/);
+        } else await page.fill("textarea", "A <b>test</b> answer");
         assert.ok(
           await page.evaluate(
             () => document.documentElement.scrollWidth <= innerWidth,
           ),
         );
-        await click(i === 4 ? "Finish" : "Submit answer");
+        await click(i === 16 ? "Finish" : "Submit answer");
       }
       await page.getByText("Interview complete.").waitFor();
-      assert.equal(await page.locator("article").count(), 5);
-      assert.equal(await page.getByText("Answer feedback").count(), 5);
-      assert.equal(await page.locator(".breakdown a").count(), 5);
+      assert.equal(await page.locator("article").count(), 17);
+      assert.equal(await page.getByText("Answer feedback").count(), 17);
+      assert.equal(await page.locator(".breakdown a").count(), 17);
       assert.match(await page.locator("#answer-0").innerText(), /QuotaLeaf/);
       assert.match(await page.locator("#answer-2").innerText(), /Redis/);
       await click("Sign out");

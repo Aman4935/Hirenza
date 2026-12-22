@@ -1,3 +1,12 @@
+import { basicSetup } from "codemirror";
+import { EditorView, keymap } from "@codemirror/view";
+import { Compartment } from "@codemirror/state";
+import { indentWithTab } from "@codemirror/commands";
+import { oneDark } from "@codemirror/theme-one-dark";
+import { python } from "@codemirror/lang-python";
+import { javascript } from "@codemirror/lang-javascript";
+import { cpp } from "@codemirror/lang-cpp";
+import { java } from "@codemirror/lang-java";
 import { narrate, record, backup } from "./voice";
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
@@ -52,7 +61,20 @@ function App() {
       if (e.status !== 401) setError(e.message);
     });
   }, []);
-  const props = { user, session, run, home, setSession, busy };
+  const camera = useRef(null);
+  async function enter(path, setup) {
+    const stream = await openCamera();
+    try {
+      const data = await api(path, setup && { ...setup, camera_active: true });
+      if (data.report) release(stream);
+      else camera.current = stream;
+      setSession(data);
+    } catch (e) {
+      release(stream);
+      throw e;
+    }
+  }
+  const props = { user, session, run, home, setSession, busy, enter, camera };
   return (
     <>
       <header>
@@ -220,7 +242,7 @@ function Auth({ run, home, busy }) {
     </div>
   );
 }
-function Dashboard({ user, run, setSession, busy, home, setUser }) {
+function Dashboard({ user, run, setSession, busy, home, setUser, enter }) {
   const [resume, setResume] = useState(""),
     [uploadNote, setUploadNote] = useState(""),
     [paste, setPaste] = useState(false),
@@ -248,15 +270,21 @@ function Dashboard({ user, run, setSession, busy, home, setUser }) {
               level = e.target.level.value,
               focus = e.target.focusTopic.value;
             localStorage.hirNarrate = e.target.narrate.checked ? "yes" : "no";
-            run(async () =>
-              setSession(
-                await api("interviews", { role, ai, resume, level, focus }),
-              ),
-            );
+            run(() => enter("interviews", { role, ai, resume, level, focus }));
           }}
         >
-          <small>5 QUESTIONS · SELF-PACED</small>
+          <small>45 MINUTES · 15 TECHNICAL + 2 CODING</small>
           <h2>Set up an interview</h2>
+          <aside>
+            <strong>Camera required throughout</strong>
+            <p>
+              Allow video when starting or resuming. Your preview stays on this
+              device. Losing camera access locks the interview. The timer keeps
+              running, even if you leave.
+            </p>
+            Aim for 2 minutes per technical question and 7½ minutes per coding
+            task. Only submitted answers count.
+          </aside>
           <label>
             Target role
             <select name="roleField">
@@ -364,7 +392,7 @@ function Dashboard({ user, run, setSession, busy, home, setUser }) {
             )}
             {resume.trim() && (
               <strong>
-                Resume interview · 4 tailored questions + 1 follow-up
+                Resume interview · Project questions and a technical follow-up
               </strong>
             )}
           </div>
@@ -406,10 +434,20 @@ function Dashboard({ user, run, setSession, busy, home, setUser }) {
             <button
               disabled={busy}
               onClick={() =>
-                run(async () => setSession(await api("interviews/" + h.id)))
+                run(async () =>
+                  h.report || h.expired
+                    ? setSession(
+                        await api(
+                          "interviews/" + h.id + (h.expired ? "/expire" : ""),
+                          h.expired ? {} : undefined,
+                          h.expired ? "POST" : "GET",
+                        ),
+                      )
+                    : enter("interviews/" + h.id),
+                )
               }
             >
-              {h.report ? "Report" : "Resume"}
+              {h.report ? "Report" : h.expired ? "View results" : "Resume"}
             </button>
             <button
               disabled={busy}
@@ -435,7 +473,89 @@ function Dashboard({ user, run, setSession, busy, home, setUser }) {
 function Interview(props) {
   const [auto, changeAuto] = useState(localStorage.hirNarrate !== "no");
   const [speed, rate] = useState(Number(localStorage.hirRate) || 1);
-  const camera = <Camera />;
+  const { camera, session: s, setSession, run, busy } = props;
+  const preview = useRef(null);
+  const [connected, connect] = useState(false);
+  const [stream, setStream] = useState(camera.current);
+  const [remaining, setRemaining] = useState(() =>
+    s.deadline ? Math.ceil(s.deadline - s.server_time) : null,
+  );
+  const expired = remaining !== null && remaining <= 0;
+  const requested = useRef(false);
+  useEffect(() => {
+    if (!s.deadline) return;
+    const start = Date.now();
+    const update = () =>
+      setRemaining(
+        Math.ceil(s.deadline - s.server_time - (Date.now() - start) / 1000),
+      );
+    update();
+    const id = setInterval(update, 250);
+    return () => clearInterval(id);
+  }, [s]);
+  useEffect(() => {
+    if (!expired || busy || requested.current) return;
+    requested.current = true;
+    run(async () => {
+      const result = await api("interviews/" + s.id + "/expire", {});
+      if (!result.report) requested.current = false;
+      setSession(result);
+    });
+  }, [expired, busy]);
+  useEffect(() => {
+    if (expired) {
+      release(stream);
+      return;
+    }
+    const video = preview.current;
+    video.srcObject = stream;
+    video.play().catch(() => connect(false));
+    const track = stream.getVideoTracks()[0];
+    const check = () =>
+      connect(live(stream) && video.readyState >= 2 && !video.paused);
+    track.onended =
+      track.onmute =
+      track.onunmute =
+      video.onplaying =
+      video.onpause =
+        check;
+    const id = setInterval(check, 250);
+    return () => {
+      clearInterval(id);
+      track.onended =
+        track.onmute =
+        track.onunmute =
+        video.onplaying =
+        video.onpause =
+          null;
+      release(stream);
+      video.srcObject = null;
+    };
+  }, [stream, expired]);
+  if (expired)
+    return (
+      <section>
+        <h2>Time is up</h2>
+        <p>Only submitted answers count. Unanswered questions earn zero.</p>
+        {!busy && (
+          <button
+            onClick={() =>
+              run(async () =>
+                setSession(await api("interviews/" + s.id + "/expire", {})),
+              )
+            }
+          >
+            Get results
+          </button>
+        )}
+      </section>
+    );
+  const canSubmit = () =>
+    live(stream) &&
+    !preview.current?.paused &&
+    preview.current?.readyState >= 2 &&
+    !expired;
+
   return (
     <div className="studio">
       <div className="toolbar">
@@ -469,15 +589,50 @@ function Interview(props) {
             ))}
           </select>
         </label>
-        <Clock key={props.session.answers.length} />
+        {remaining !== null && (
+          <strong className={remaining <= 300 ? "clock urgent" : "clock"}>
+            Time left {String(Math.floor(remaining / 60)).padStart(2, "0")}:
+            {String(remaining % 60).padStart(2, "0")}
+          </strong>
+        )}
       </div>
-      <InterviewTurn {...props} {...{ auto, speed }} />
-      {camera}
+      <div className="camera">
+        <video
+          playsInline
+          muted
+          ref={preview}
+          aria-label="Local camera preview"
+        />
+        {connected ? (
+          "● Camera on · Local preview"
+        ) : (
+          <section>
+            <h2>Camera required</h2>
+            <p>Waiting for live video. Reconnect to continue.</p>
+            <button
+              disabled={busy}
+              onClick={() =>
+                run(async () => {
+                  release(stream);
+                  setStream(await openCamera());
+                })
+              }
+            >
+              Reconnect camera
+            </button>
+          </section>
+        )}
+      </div>
+      <div hidden={!connected}>
+        <InterviewTurn {...props} {...{ auto, speed, connected, canSubmit }} />
+      </div>
     </div>
   );
 }
 function InterviewTurn({
   session: s,
+  connected,
+  canSubmit,
   run,
   busy,
   setSession,
@@ -542,11 +697,19 @@ function InterviewTurn({
     return context.current;
   }
   function submit(answer) {
+    if (!canSubmit()) {
+      pause();
+      return;
+    }
     stop();
     run(async () => {
       try {
         setSession(
-          await api("interviews/" + s.id + "/answers", { index, answer }),
+          await api("interviews/" + s.id + "/answers", {
+            index,
+            answer,
+            camera_active: true,
+          }),
         );
       } catch (error) {
         switchHands(false);
@@ -556,7 +719,7 @@ function InterviewTurn({
   }
   function afterSpeech() {
     setMode("");
-    if (handsRef.current && !draft.current && !document.hidden) {
+    if (!q.code && handsRef.current && !draft.current && !document.hidden) {
       timer.current = setTimeout(() => capture(true), 450);
     }
   }
@@ -685,9 +848,13 @@ function InterviewTurn({
     setHint("");
     setNotice("");
     clips.current.clear();
-    if (auto || handsRef.current) read();
+    if (q.code) switchHands(false);
     return () => stop();
   }, [index]);
+  useEffect(() => {
+    if (!connected) pause();
+    else if (auto || handsRef.current) read();
+  }, [connected, index]);
   useEffect(() => {
     if (
       !auto &&
@@ -838,7 +1005,7 @@ function InterviewTurn({
                 headphones.
               </p>
             )}
-            {cloud && (
+            {cloud && !q.code && (
               <button
                 disabled={busy || (!hands && !!text.trim())}
                 onClick={() => {
@@ -875,7 +1042,7 @@ function InterviewTurn({
               <button disabled={busy} className="quiet" onClick={read}>
                 ▶ Read aloud
               </button>
-              {(cloud || Speech) && (
+              {!q.code && (cloud || Speech) && (
                 <button
                   disabled={busy}
                   className="quiet"
@@ -903,9 +1070,10 @@ function InterviewTurn({
       </div>
       <section key={index}>
         <small>
-          {s.level} · {s.role} · {index + 1} / 5
+          {s.level} · {s.role} · {index + 1} / {s.total} ·{" "}
+          {q.code ? "Coding" : "Technical"}
         </small>
-        <progress value={index + 1} max="5" />
+        <progress value={index + 1} max={s.total} />
         <h2>{q.prompt}</h2>
         {q.code && (
           <p>
@@ -913,21 +1081,28 @@ function InterviewTurn({
             text.
           </p>
         )}
-        <textarea
-          className={q.code ? "code" : "answer"}
-          spellCheck={!q.code}
-          aria-label="Answer"
-          maxLength={12000}
-          value={text}
-          onChange={(e) => {
-            if (hands || job.current) pause();
-            setText(e.target.value);
-          }}
-          placeholder={q.code ? "// Write your solution" : "Your answer…"}
-        />
+        {q.code ? (
+          <CodeEditor prompt={q.prompt} role={s.role} onChange={setText} />
+        ) : (
+          <textarea
+            className="answer"
+            spellCheck={!q.code}
+            aria-label="Answer"
+            maxLength={12000}
+            value={text}
+            onChange={(e) => {
+              if (hands || job.current) pause();
+              setText(e.target.value);
+            }}
+            placeholder="Your answer…"
+          />
+        )}
         <p>
-          {text.trim() ? text.trim().split(/\s+/).length : 0} words · Only
-          submitted answers are saved.
+          {q.code
+            ? text.length + " / 12000 characters"
+            : (text.trim() ? text.trim().split(/\s+/).length : 0) +
+              " words"}{" "}
+          · Only submitted answers are saved.
         </p>
         <button
           disabled={
@@ -940,7 +1115,7 @@ function InterviewTurn({
           }
           onClick={() => submit(text)}
         >
-          {index === 4 ? "Finish & review" : "Submit answer"} →
+          {index + 1 === s.total ? "Finish & review" : "Submit answer"} →
         </button>
       </section>
     </div>
@@ -954,6 +1129,17 @@ function Report({ session: s, run, home }) {
         {s.role} · {s.ai ? "AI COACHING" : "GUIDED PRACTICE"}
       </small>
       <h1>Interview complete.</h1>
+      {s.timed_out && (
+        <aside>
+          Time expired · {s.answers.length} of {s.questions.length} submitted.
+          Unanswered questions earned zero.
+        </aside>
+      )}
+      {r.fallback && (
+        <aside>
+          AI evaluation was unavailable. Your score uses the guided checklist.
+        </aside>
+      )}
       {r.reviews && (
         <section className="result-card">
           <div className="result-top">
@@ -963,10 +1149,10 @@ function Report({ session: s, run, home }) {
             <div>★ {r.rating}/5 rating</div>
           </div>
           <p>
-            {s.ai
+            {r.technical != null
               ? "AI evaluation of relevance, correctness, clarity and evidence."
               : "Guided checklist · 5 points per detected marker. This cannot verify accuracy or run code."}{" "}
-            Each answer is worth 20 points.
+            Each answer earns up to 20 points. The total is scaled to 100.
           </p>
           <div className="breakdown">
             {r.reviews.map((review, i) => (
@@ -980,7 +1166,7 @@ function Report({ session: s, run, home }) {
         </section>
       )}
       <section>
-        {s.ai ? (
+        {r.technical != null ? (
           <>
             <div className="scores">
               {["technical", "clarity", "evidence"].map((k) => (
@@ -998,7 +1184,9 @@ function Report({ session: s, run, home }) {
             <p>AI estimates for practice only.</p>
           </>
         ) : (
-          <strong>5 answers · {r.words} words</strong>
+          <strong>
+            {s.answers.length} answers · {r.words} words
+          </strong>
         )}
         <h3>Next practice</h3>
         {r.practice}
@@ -1028,11 +1216,11 @@ function Report({ session: s, run, home }) {
       {s.questions.map((q, i) => (
         <section key={i} id={`answer-${i}`}>
           <small>
-            QUESTION 0{i + 1}
+            QUESTION {i + 1}
             {r.reviews && ` · ${r.reviews[i].points}/20 points`}
           </small>
           <h2>{q.prompt}</h2>
-          <article>{s.answers[i]}</article>
+          <article>{s.answers[i] ?? "No submission"}</article>
           {r.reviews ? (
             <aside>
               <strong>Answer feedback</strong>
@@ -1130,7 +1318,7 @@ function Security({ busy, run, setUser }) {
 }
 function Progress({ history }) {
   const scored = history
-    .filter((h) => h.ai && h.report)
+    .filter((h) => h.report?.technical != null)
     .slice(0, 8)
     .reverse();
   const done = history.filter((h) => h.report);
@@ -1142,7 +1330,10 @@ function Progress({ history }) {
           <strong>{done.length}</strong>Completed
         </div>
         <div>
-          <strong>{done.length * 5}</strong>Answers reviewed
+          <strong>
+            {done.reduce((n, h) => n + (h.report.answered ?? 5), 0)}
+          </strong>
+          Answers reviewed
         </div>
         <div>
           <strong>{new Set(done.map((d) => d.role)).size}</strong>Roles
@@ -1174,79 +1365,80 @@ function Progress({ history }) {
     </section>
   );
 }
-function Camera() {
-  const [enabled, toggle] = useState(false),
-    [error, notify] = useState("");
-  const video = useRef(null);
-  useEffect(() => {
-    if (!enabled) return;
-    let active = true,
-      stream;
-    async function start() {
-      try {
-        const capture = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: "user", width: { ideal: 480 } },
-          audio: false,
-        });
-        if (!active) {
-          capture.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        stream = capture;
-        video.current.srcObject = capture;
-      } catch {
-        if (active) {
-          toggle(false);
-          notify(
-            "Camera unavailable. Check permissions or continue without it.",
-          );
-        }
-      }
-    }
-    start();
-    return () => {
-      active = false;
-      stream?.getTracks().forEach((t) => t.stop());
-    };
-  }, [enabled]);
-  return (
-    <div className="camera">
-      {enabled && (
-        <video
-          ref={video}
-          autoPlay
-          muted
-          playsInline
-          aria-label="Local camera preview"
-        />
-      )}
-      <button
-        className="quiet"
-        onClick={() => {
-          notify("");
-          toggle(!enabled);
-        }}
-      >
-        {enabled ? "Turn camera off" : "Preview my camera"}
-      </button>
-      <p>{error || "Private preview · No video recorded or uploaded"}</p>
-    </div>
+function live(stream) {
+  const t = stream?.getVideoTracks()[0];
+  return t?.readyState === "live" && t.enabled && !t.muted;
+}
+function release(stream) {
+  stream?.getTracks().forEach((t) => t.stop());
+}
+async function openCamera() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 480 } },
+      audio: false,
+    });
+    if (stream.getVideoTracks()[0]?.readyState === "live") return stream;
+    release(stream);
+  } catch {}
+  throw Error(
+    "Camera required. Connect a camera, allow video in browser settings and try again.",
   );
 }
-function Clock() {
-  const [seconds, tick] = useState(0);
+
+const languages = {
+  Python: python,
+  JavaScript: javascript,
+  Java: java,
+  "C++": cpp,
+};
+function CodeEditor({ role, prompt, onChange }) {
+  const host = useRef(null),
+    editor = useRef(null),
+    syntax = useRef(new Compartment());
+  const [language, select] = useState(
+    /javascript/i.test(prompt) || role === "Frontend Developer"
+      ? "JavaScript"
+      : "Python",
+  );
   useEffect(() => {
-    const start = Date.now();
-    const id = setInterval(
-      () => tick(Math.floor((Date.now() - start) / 1000)),
-      1000,
-    );
-    return () => clearInterval(id);
+    const view = new EditorView({
+      parent: host.current,
+      extensions: [
+        basicSetup,
+        oneDark,
+        keymap.of([indentWithTab]),
+        syntax.current.of(languages[language]()),
+        EditorView.contentAttributes.of({ "aria-label": "Code solution" }),
+        EditorView.updateListener.of((update) => {
+          if (update.docChanged) onChange(update.state.doc.toString());
+        }),
+      ],
+    });
+    editor.current = view;
+    return () => view.destroy();
   }, []);
   return (
-    <span className="clock" title="Time on this question">
-      {String(Math.floor(seconds / 60)).padStart(2, "0")}:
-      {String(seconds % 60).padStart(2, "0")}
-    </span>
+    <div className="ide">
+      <label>
+        Language
+        <select
+          value={language}
+          onChange={(e) => {
+            const next = e.target.value;
+            select(next);
+            editor.current.dispatch({
+              effects: syntax.current.reconfigure(languages[next]()),
+            });
+          }}
+        >
+          {Object.keys(languages).map((l) => (
+            <option key={l}>{l}</option>
+          ))}
+        </select>
+      </label>
+      <div ref={host} />
+      <small>Tab indents · Esc then Tab leaves the editor</small>
+    </div>
   );
 }

@@ -4,14 +4,14 @@ Hirenza is a self-hosted interview practice studio built with React, Three.js, F
 
 ## First interview
 
-Create an account, select Software Engineer, Machine Learning Engineer or Frontend Developer, and optionally paste experience or import a text PDF. Check the extracted text before starting. Answer five prompts including a follow-up, code exercise and teamwork question. Submitted responses persist across sign-ins. Reopen a report to review coaching notes or print it to PDF.
+Create an account, select Software Engineer, Machine Learning Engineer or Frontend Developer, and optionally paste experience or import a text PDF. Check the extracted text before starting. Allow camera access to start a 45-minute interview. Plan two minutes for each of 15 technical questions (including a follow-up) and 7½ minutes each for coding tasks 9 and 17. You can finish early. The server deadline survives reconnects and sign-outs. At expiry, only submitted answers count and empty slots receive zero. If you leave, open the results from your dashboard. Existing five-question sessions retain their original format. Submitted responses persist across sign-ins. Reopen a report to review coaching notes or print it to PDF.
 
 | Mode | Behavior |
 | --- | --- |
 | Guided | No provider needed. Uses resume excerpts in prepared questions, a fixed follow-up and a structure checklist. Each detected marker earns 5 points. The checklist cannot judge accuracy. |
-| AI | Opt in per interview. With a resume, AI generates project, technical, coding and teamwork questions. Without one, only the opener and follow-up are generated. AI reviews all five answers and suggests a drill. |
+| AI | Opt in per interview. With a resume, AI generates project, technical, coding and debugging questions. Without one, only the opener and follow-up are generated. AI reviews submitted answers and suggests a drill. |
 
-New reports show feedback and a next step for each answer. Five answers earn up to 20 points each. The rating out of five equals total points divided by 20. AI awards up to 10 for correctness and relevance, 5 for clarity and 5 for supporting evidence or tests.
+New reports show feedback and a next step for each answer. Each question earns up to 20 points. The raw score out of 340 is scaled to 100. If AI grading fails, results explicitly identify the guided checklist fallback. The rating out of five equals total points divided by 20. AI awards up to 10 for correctness and relevance, 5 for clarity and 5 for supporting evidence or tests.
 
 Use a supported browser on localhost or HTTPS for speech features. Dictation is optional and may use a browser vendor's service. Hirenza saves submitted text, not audio. Code is reviewed as text and never executed. AI feedback is for practice only.
 
@@ -85,9 +85,9 @@ Browser tests simulate speech events, including a transcript arriving after Stop
 
 ## Interview room and account tools
 
-- Choose Junior, Mid-level or Senior and optionally describe the skills you want to practice. The level changes the teamwork prompt and the job focus informs role-specific questions.
+- Choose Junior, Mid-level or Senior and optionally describe the skills you want to practice. The level changes the debugging prompt and the job focus informs role-specific questions.
 - Auto-read uses the selected voice. With Groq configured it sends the current question to Groq unless Device voice is selected. Choose 0.8× to 1.5× speed or replay manually if autoplay is restricted. Speech services and available voices depend on the browser and device. Dictation waits for the final transcript after Stop. Review text before submitting.
-- Hira, the animated 3D interviewer, reacts to speech and listening states. The optional camera preview requests video only. The app stops the video track when leaving the room or switching it off. No recording, facial recognition or expression scoring.
+- Hira, the animated 3D interviewer, reacts to speech and listening states. The mandatory camera check runs in the browser. Loss of live video locks the room and interrupts speech until reconnected. The timer keeps running. Leaving the room stops the camera. The API relies on client confirmation of camera state, so this is a practice feature, not verified proctoring. No recording, facial recognition or expression scoring.
 - The dashboard tracks completed sessions, reviewed answers and recent AI score averages. Export reports as JSON or print to PDF. Downloads contain submitted answers and may include resume details.
 - Under Account security, generate a recovery code **before** losing your password. Save it privately. Only the latest code works and it is consumed on reset. Password changes and resets revoke all sessions and invalidate old recovery codes. Account deletion removes stored sessions, interviews and recovery codes. There is no email recovery.
 
@@ -95,7 +95,7 @@ Browser tests simulate speech events, including a transcript arriving after Stop
 
 Set GROQ_API_KEY on the server. A Groq key in AI_API_KEY also works. Enable the Whisper Large V3 Turbo and Orpheus V1 English models in your Groq organization. If Groq requests model terms, an authorized owner must review them in Groq Console. Voice calls count against the provider quota independently of AI coaching.
 
-- Select Hannah or Troy and choose Start hands-free. Allow microphone access on HTTPS or localhost. Use headphones. Each question is narrated, then the microphone opens. After 2.3 seconds of silence, Hirenza sends the recording to Groq Whisper. The transcript has a five-second review countdown. Typing, pressing Escape or choosing Keep editing cancels automatic submission. Pause before coding if you prefer typing.
+- Select Hannah or Troy and choose Start hands-free. Allow microphone access on HTTPS or localhost. Use headphones. Each question is narrated, then the microphone opens. After 2.3 seconds of silence, Hirenza sends the recording to Groq Whisper. The transcript has a five-second review countdown. Typing, pressing Escape or choosing Keep editing cancels automatic submission. Hands-free pauses for coding. The CodeMirror editor includes highlighting, indentation and language modes for Python, JavaScript, Java and C++. Use Escape then Tab to leave the editor.
 - Manual Dictate transcribes without submitting. No speech for twelve seconds cancels recording. Recordings stop at two minutes or the upload size limit. The app does not save audio in the database. Groq processes the audio. Submitted transcripts persist with the interview.
 - Hira's mouth and meter use decoded audio amplitude, not phoneme recognition. Device speech uses word boundaries where available. Reduced motion keeps the 3D scene still.
 - If cloud narration is unavailable, standard prompts have prerecorded neural audio generated with Piper en_US-ljspeech-medium (public-domain LJ Speech dataset). Custom prompts fall back to browser speech when available. For browser-only playback choose Device voice. Disable automatic read-aloud before starting to keep guided prompts off cloud speech services.

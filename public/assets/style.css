@@ -582,3 +582,89 @@ section[id^="answer"] {
     color: black !important;
   }
 }
+.ide {
+  background: #282c34;
+  border-radius: 14px;
+  overflow: hidden;
+  text-align: left;
+  min-width: 0;
+}
+.ide label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  padding: 8px 14px;
+  color: white;
+  font-size: 14px;
+}
+.ide select {
+  width: auto;
+  font-size: 14px;
+  padding: 7px 12px;
+}
+.ide .cm-editor {
+  height: clamp(260px, 42vh, 480px);
+  font-size: 15px;
+}
+.ide .cm-scroller {
+  font-family: Consolas, monospace;
+}
+.ide small {
+  display: block;
+  padding: 12px;
+  color: #cdd6fc;
+  font-size: 12px;
+}
+.studio .toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: #fafaff;
+  border-radius: 16px;
+  padding: 12px;
+  box-shadow: 0 4px 14px #18235814;
+}
+.dark .studio .toolbar {
+  background: #22233c;
+}
+.clock.urgent {
+  color: #c23737;
+}
+.dark .urgent {
+  color: #ff9797;
+}
+.studio .camera {
+  width: 100%;
+  margin: 10px auto;
+  text-align: center;
+}
+.studio .camera video {
+  position: static;
+  margin: 0 8px;
+  width: 100px;
+  vertical-align: middle;
+  display: inline-block;
+  border-radius: 10px;
+}
+.studio .columns {
+  align-items: start;
+}
+@media (max-width: 740px) {
+  .studio .toolbar {
+    position: static;
+  }
+  .studio .clock {
+    position: fixed;
+    bottom: 6px;
+    right: 6px;
+    padding: 6px 10px;
+    border-radius: 12px;
+    background: #242045;
+    color: white;
+    z-index: 6;
+  }
+  .studio .columns:has(.ide) .host {
+    display: none;
+  }
+}

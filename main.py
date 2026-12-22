@@ -240,6 +240,7 @@ def resume(file: UploadFile = File(), name=Depends(account)):
 
 
 class Setup(BaseModel):
+    camera_active: Literal[True]
     level: Literal["Junior", "Mid-level", "Senior"] = "Mid-level"
     focus: str = Field(default="", max_length=180)
     role: str
@@ -248,6 +249,7 @@ class Setup(BaseModel):
 
 
 class Answer(BaseModel):
+    camera_active: Literal[True]
     index: int = Field(ge=0)
     answer: str = Field(min_length=1, max_length=12000)
 
@@ -258,6 +260,8 @@ def view(data):
     i = len(data["answers"])
     return {
         **data,
+        "total": data.get("total", 5),
+        "server_time": time.time(),
         "questions": [
             {k: v for k, v in q.items() if k != "tip"}
             for q in data["questions"][: i + 1]
@@ -276,6 +280,8 @@ def dashboard(name=Depends(account)):
     history = [
         {k: row[k] for k in ("id", "role", "created", "ai", "report")} for row in rows
     ]
+    for item, row in zip(history, rows):
+        item["expired"] = bool(not row["report"] and expired(row))
     return dict(
         name=name,
         roles=list(coach.BANK),
@@ -301,6 +307,8 @@ def start(body: Setup, name=Depends(account)):
         answers=[],
         report=None,
     )
+    data["total"] = len(data["questions"])
+    data["deadline"] = time.time() + 45 * 60
     with db.begin() as c:
         c.execute(
             sessions.insert().values(id=data["id"], owner=name, version=0, data=data)
@@ -318,7 +326,20 @@ def load(sid, name):
 
 @app.get("/api/interviews/{sid}")
 def read(sid: str, name=Depends(account)):
-    return view(load(sid, name))
+    data = load(sid, name)
+    return view(data)
+
+
+def expired(data):
+    return "deadline" in data and time.time() >= data["deadline"]
+
+
+@app.post("/api/interviews/{sid}/expire")
+def expire(sid: str, name=Depends(account)):
+    data = load(sid, name)
+    if data["report"] or not expired(data):
+        return view(data)
+    return conclude(data, name, len(data["answers"]), True)
 
 
 @app.delete("/api/interviews/{sid}", status_code=204)
@@ -334,18 +355,35 @@ def submit(sid: str, body: Answer, name=Depends(account)):
     i = len(data["answers"])
     if data["report"] or body.index != i:
         raise HTTPException(409, "Session changed. Reopen it from the dashboard.")
+    if expired(data):
+        return conclude(data, name, i, True)
     if not body.answer.strip():
         raise HTTPException(422, "Enter an answer.")
     data["answers"].append(body.answer)
     if i == 0:
-        data["questions"].insert(
-            1,
-            coach.followup(
+        try:
+            follow = coach.followup(
                 data["role"], data["questions"][0]["prompt"], body.answer, data["ai"]
-            ),
-        )
-    if len(data["answers"]) == len(data["questions"]):
-        data["report"] = coach.assess(data)
+            )
+        except HTTPException:
+            follow = coach.followup(data["role"], "", "", False)
+        if "total" in data:
+            data["questions"][1] = follow
+        else:
+            data["questions"].insert(1, follow)
+    return conclude(data, name, i, False)
+
+
+def conclude(data, name, i, timed_out):
+    sid = data["id"]
+    if timed_out or len(data["answers"]) == len(data["questions"]):
+        data["timed_out"] = timed_out
+        try:
+            data["report"] = coach.assess(data)
+        except HTTPException:
+            # Preserve submitted work if a provider rejects a long interview.
+            data["report"] = coach.assess({**data, "ai": False})
+            data["report"]["fallback"] = True
     with db.begin() as c:
         result = c.execute(
             sessions.update()
@@ -447,7 +485,7 @@ def manage(
 
 
 class Narration(BaseModel):
-    index: int = Field(ge=0, le=4)
+    index: int = Field(ge=0, le=16)
     part: int = Field(default=0, ge=0, le=30)
     voice: Literal["hannah", "troy"] = "hannah"
 
@@ -459,7 +497,7 @@ def active_question(sid, name, index, kind):
         )
         if not data:
             raise HTTPException(404, "Interview not found.")
-        if data["report"] or len(data["answers"]) != index:
+        if data["report"] or expired(data) or len(data["answers"]) != index:
             raise HTTPException(409, "Reopen the current question.")
         # Count retries atomically using the current session version.
         counter = f"{kind}_{index}"

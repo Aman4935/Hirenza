@@ -27,7 +27,9 @@ class Flow(unittest.TestCase):
         self.assertEqual(self.c.post("/api/register", json=self.user).status_code, 200)
 
     def start(self, **options):
-        return self.c.post("/api/interviews", json={"role": role, **options})
+        return self.c.post(
+            "/api/interviews", json={"role": role, "camera_active": True, **options}
+        )
 
     def test_auth(self):
         self.assertEqual(
@@ -46,6 +48,34 @@ class Flow(unittest.TestCase):
         self.assertEqual(self.c.delete(url).status_code, 404)
         self.assertEqual(self.c.get("/api/dashboard").json()["history"], [])
 
+    def test_clock_and_camera(self):
+        self.assertEqual(self.start(camera_active=False).status_code, 422)
+        data = self.start().json()
+        self.assertAlmostEqual(data["deadline"] - data["server_time"], 2700, delta=3)
+        path = "/api/interviews/" + data["id"]
+        answer = {"index": 0, "answer": "A test"}
+        self.assertEqual(self.c.post(path + "/answers", json=answer).status_code, 422)
+        self.assertEqual(self.c.post(path + "/expire").json()["report"], None)
+        self.assertEqual(self.c.get(path).json()["deadline"], data["deadline"])
+        with patch("main.expired", return_value=True):
+            result = self.c.post(
+                path + "/answers", json={**answer, "camera_active": True}
+            ).json()
+        self.assertTrue(result["timed_out"])
+        self.assertEqual(result["answers"], [])
+        self.assertEqual(result["report"]["points"], 0)
+        self.assertEqual(len(result["report"]["reviews"]), 17)
+
+    def test_tracks(self):
+        import coach
+
+        for role in coach.BANK:
+            questions = coach.plan(role, "", False)
+            self.assertEqual(len(questions), 17)
+            self.assertEqual(
+                [i + 1 for i, q in enumerate(questions) if q.get("code")], [9, 17]
+            )
+
     def test_guided(self):
         data = self.start(resume="My project").json()
         self.assertIn("My project", data["questions"][0]["prompt"])
@@ -53,16 +83,22 @@ class Flow(unittest.TestCase):
         url = "/api/interviews/" + data["id"]
 
         def answer(i, text):
-            return self.c.post(url + "/answers", json={"answer": text, "index": i})
+            return self.c.post(
+                url + "/answers",
+                json={"camera_active": True, "answer": text, "index": i},
+            )
 
         self.assertEqual(answer(0, " ").status_code, 422)
-        for i in range(5):
+        for i in range(17):
             self.assertEqual(answer(i, "My example").status_code, 200)
             self.assertEqual(answer(i, "duplicate").status_code, 409)
         report = self.c.get(url).json()["report"]
-        self.assertEqual(report["words"], 10)
-        self.assertEqual(len(report["reviews"]), 5)
-        self.assertEqual(report["points"], sum(r["points"] for r in report["reviews"]))
+        self.assertEqual(report["words"], 34)
+        self.assertEqual(len(report["reviews"]), 17)
+        self.assertEqual(
+            report["points"],
+            round(sum(r["points"] for r in report["reviews"]) * 100 / 340, 2),
+        )
         self.assertEqual(self.c.delete(url).status_code, 204)
 
     @patch.dict(os.environ, AI_API_KEY="test")
@@ -79,13 +115,13 @@ class Flow(unittest.TestCase):
         self.assertEqual(self.start(ai=True).status_code, 502)
         post.return_value = result({"prompt": "Why?", "tip": "Explain."})
         url = "/api/interviews/" + self.start(ai=True).json()["id"]
-        for i in range(5):
-            if i == 4:
+        for i in range(17):
+            if i == 16:
                 post.return_value = result(
                     dict(
                         reviews=[
                             dict(points=i, feedback="Reason", next_step="Test")
-                            for i in (0, 10, 17, 20, 19)
+                            for i in [13] * 17
                         ],
                         technical=7,
                         clarity=8,
@@ -96,12 +132,13 @@ class Flow(unittest.TestCase):
                     )
                 )
             response = self.c.post(
-                url + "/answers", json={"index": i, "answer": "example"}
+                url + "/answers",
+                json={"camera_active": True, "index": i, "answer": "example"},
             )
         report = response.json()["report"]
         self.assertEqual(report["technical"], 7)
-        self.assertEqual((report["points"], report["rating"]), (66, 3.3))
-        self.assertEqual(len(report["reviews"]), 5)
+        self.assertEqual((report["points"], report["rating"]), (65, 3.25))
+        self.assertEqual(len(report["reviews"]), 17)
 
     def test_resume_files(self):
         from io import BytesIO

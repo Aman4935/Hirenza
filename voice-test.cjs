@@ -28,6 +28,7 @@ for (let i = 0; i < 48000; i++)
 fs.writeFileSync(audio, wav);
 (async () => {
   const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH,
     args: [
       "--use-fake-device-for-media-stream",
       "--use-fake-ui-for-media-stream",
@@ -105,7 +106,7 @@ fs.writeFileSync(audio, wav);
         document.querySelector(".status")?.textContent.includes("Sending"),
       );
       console.log("review:", await p.locator("textarea").inputValue());
-      await p.getByText(/2 \/ 5/).waitFor();
+      await p.getByText(/2 \/ 17/).waitFor();
       await p.waitForFunction(() =>
         document.querySelector(".status")?.textContent.includes("Listening"),
       );
