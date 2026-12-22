@@ -85,6 +85,7 @@ fs.writeFileSync(audio, wav);
     const user = { name: "voice" + Date.now(), password: "test-only-password" };
     for (const [k, v] of Object.entries(user))
       await p.fill("[name=" + k + "]", v);
+    await p.fill("[name=confirm]", user.password);
     await click("Create account");
     await p.uncheck("[name=narrate]");
     await click("Start interview");

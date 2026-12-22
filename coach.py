@@ -7,15 +7,11 @@ from pathlib import Path
 from typing import Annotated
 
 import httpx
+import judge
 from fastapi import HTTPException
 from pydantic import create_model, BaseModel, Field, StringConstraints
 
 BANK = json.loads(Path(__file__).with_name("questions.json").read_text(encoding="utf8"))
-CODE = {
-    "Software Engineer": "Write a function returning the first repeated integer in encounter order. Include a test with no repeats.",
-    "Machine Learning Engineer": "Write a function computing precision from two binary arrays. Handle no positive predictions.",
-    "Frontend Developer": "Implement a debounce function in JavaScript. Show what happens after three rapid calls.",
-}
 Text = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1400)
 ]
@@ -30,7 +26,6 @@ class Question(BaseModel):
 class ResumePlan(BaseModel):
     project: Question
     technical: Question
-    coding: Question
     teamwork: Question
 
 
@@ -210,21 +205,11 @@ TRACKS = {
         ),
     ],
 }
-SECOND_CODE = {
-    "Software Engineer": "Implement merge_intervals for unsorted closed intervals. Merge touching ranges. Test nested intervals and empty input.",
-    "Frontend Developer": "Implement a JavaScript function that groups an array of products by category. Test missing categories and an empty array.",
-    "Machine Learning Engineer": "Implement a function returning the mean squared error of two sequences. Test unequal lengths and an empty input.",
-}
 
 
 def plan(role, resume, ai, level="Mid-level", focus=""):
-    opening, design, code, diagnosis = initial(role, resume, ai, level, focus)
+    opening, design, diagnosis = initial(role, resume, ai, level, focus)
     extra = [dict(prompt=q, tip=t) for q, t in TRACKS[role] + CORE]
-    second = dict(
-        prompt=SECOND_CODE[role],
-        code=True,
-        tip="Explain edge cases, show expected outputs and analyze complexity.",
-    )
     # Reserve the adaptive follow-up so a timeout before answer one still has 17 slots.
     return [
         opening,
@@ -232,9 +217,9 @@ def plan(role, resume, ai, level="Mid-level", focus=""):
         design,
         diagnosis,
         *extra[:4],
-        code,
+        judge.challenge(role, 0),
         *extra[4:],
-        second,
+        judge.challenge(role, 1),
     ]
 
 
@@ -243,13 +228,12 @@ def initial(role, resume, ai, level="Mid-level", focus=""):
     if resume and ai:
         personalized = generate(
             ResumePlan,
-            "Create four distinct interview questions in English. Anchor EACH in a specific project, skill or experience explicitly in the resume. Use different details where possible. "
-            "Ask about technical architecture, a technical trade-off, a small coding task related to the stack with a test case, and debugging a technical failure respectively. The teamwork field must contain the debugging question. Only the coding field should ask for code. "
+            "Create three distinct interview questions in English. Anchor EACH in a specific project, skill or experience explicitly in the resume. Use different details where possible. "
+            "Ask about technical architecture, a technical trade-off, and debugging a technical failure respectively. The teamwork field must contain the debugging question. Do not ask for code. "
             "Respect the target role, level and job focus. Never invent achievements or repeat contact details. Include a private coaching tip for each.",
             dict(role=role, experience=level, job_requirements=focus, resume=resume),
         )
-        personalized["coding"]["code"] = True
-        return [personalized[k] for k in ("project", "technical", "coding", "teamwork")]
+        return [personalized[k] for k in ("project", "technical", "teamwork")]
     if ai:
         items[0] = generate(
             Question,
@@ -273,14 +257,6 @@ def initial(role, resume, ai, level="Mid-level", focus=""):
             "Senior": "How would you isolate an intermittent failure across multiple services without exposing customer data?",
         }[level],
         tip="Explain how to narrow the cause, verify the fix and prevent recurrence.",
-    )
-    items.insert(
-        2,
-        dict(
-            prompt=CODE[role],
-            tip="Check the edge case, walk through a test and explain time and space costs.",
-            code=True,
-        ),
     )
     if resume:
         lines = [
@@ -312,9 +288,6 @@ def initial(role, resume, ai, level="Mid-level", focus=""):
         items[1] = dict(
             prompt=f"Consider “{topic(1)}”. What design trade-off would you make{target}, and how would you test it at higher load?",
             tip="Compare two approaches and give a failure case and a measurable test.",
-        )
-        items[2]["prompt"] = (
-            f"Imagine adding a utility to support “{topic(0)}”. " + CODE[role]
         )
         items[-1]["prompt"] = (
             f"Drawing on “{topic(2)}”, answer this. " + items[-1]["prompt"]
@@ -434,6 +407,9 @@ def assess(session):
                 f"q{i + 1}": dict(
                     prompt=session["questions"][i]["prompt"],
                     answer=session["answers"][i],
+                    tests_passed=session.get("results", {})
+                    .get(str(i), {})
+                    .get("passed"),
                 )
                 for i in range(start, min(start + 6, n))
             }
@@ -482,6 +458,26 @@ def assess(session):
                 points=0, feedback="Time expired before submission.", next_step=q["tip"]
             )
         )
+    for key, result in session.get("results", {}).items():
+        review = report["reviews"][int(key)]
+        review["points"] = result["points"]
+        review["feedback"] = (
+            f"{result['passed']} of 5 tests passed. Four points per passing test."
+        )
+        if result.get("skipped"):
+            review["feedback"] = "Coding task skipped."
+        failed = next((row for row in result["cases"] if not row["passed"]), None)
+        if failed:
+            review["next_step"] = (
+                result["error"]
+                or f"Trace solve with arguments {failed['args']}. Expected {failed['expected']}, got {failed['actual']}."
+            )
+        elif not result.get("skipped"):
+            review["next_step"] = (
+                "All tests passed. Explain your worst-case time and memory use."
+            )
+        else:
+            review["next_step"] = "Try implementing the function using the examples."
     report["answered"] = n
     report["points"] = round(
         100

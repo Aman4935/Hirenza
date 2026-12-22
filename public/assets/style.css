@@ -668,3 +668,35 @@ section[id^="answer"] {
     display: none;
   }
 }
+.signature {
+  display: block;
+  background: #191f2c;
+  color: #b9d7ff;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.cases {
+  margin: 18px 0;
+  overflow-wrap: anywhere;
+}
+.case-row {
+  margin: 8px 0;
+  border: 1px solid #8288a854;
+  padding: 12px;
+  border-radius: 12px;
+  font-size: 14px;
+}
+.case-row span {
+  font-weight: 700;
+  margin-right: 12px;
+}
+.case-row div {
+  margin-top: 8px;
+}
+.cases pre {
+  white-space: pre-wrap;
+}
+.run-actions {
+  justify-content: flex-start;
+  margin-top: 16px;
+}

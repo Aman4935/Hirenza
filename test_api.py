@@ -95,7 +95,15 @@ class Flow(unittest.TestCase):
                 [i + 1 for i, q in enumerate(questions) if q.get("code")], [9, 17]
             )
 
-    def test_guided(self):
+    @patch("judge.execute")
+    def test_guided(self, execute):
+        execute.return_value = {
+            "code": 0,
+            "didExecute": True,
+            "stdout": [
+                {"text": f"HIR {i} {v}"} for i, v in enumerate([7, -1, -1, 0, 2])
+            ],
+        }
         data = self.start(resume="My project").json()
         self.assertIn("My project", data["questions"][0]["prompt"])
         self.assertNotIn("tip", data["questions"][0])
@@ -104,14 +112,34 @@ class Flow(unittest.TestCase):
         def answer(i, text):
             return self.c.post(
                 url + "/answers",
-                json={"camera_active": True, "answer": text, "index": i},
+                json={
+                    "camera_active": True,
+                    "answer": text,
+                    "index": i,
+                    "runner_consent": True,
+                    "language": "Python",
+                },
             )
 
         self.assertEqual(answer(0, " ").status_code, 422)
         for i in range(17):
+            if i == 8:
+                body = dict(
+                    camera_active=True, index=i, answer="example", language="Python"
+                )
+                self.assertEqual(self.c.post(url + "/run", json=body).status_code, 422)
+                response = self.c.post(
+                    url + "/run", json={**body, "runner_consent": True}
+                ).json()
+                self.assertEqual(response["passed"], 3)
+                self.assertEqual(len(response["cases"]), 3)
+                self.assertEqual(len(self.c.get(url).json()["answers"]), 8)
             self.assertEqual(answer(i, "My example").status_code, 200)
             self.assertEqual(answer(i, "duplicate").status_code, 409)
         report = self.c.get(url).json()["report"]
+        self.assertEqual(execute.call_count, 3)
+        self.assertEqual(report["reviews"][8]["points"], 20)
+        self.assertEqual(report["reviews"][16]["points"], 0)
         self.assertEqual(report["words"], 34)
         self.assertEqual(len(report["reviews"]), 17)
         self.assertEqual(
@@ -157,13 +185,58 @@ class Flow(unittest.TestCase):
                 ]
             response = self.c.post(
                 url + "/answers",
-                json={"camera_active": True, "index": i, "answer": "example"},
+                json={
+                    "camera_active": True,
+                    "index": i,
+                    "answer": "example",
+                    "skip": i in (8, 16),
+                },
             )
         report = response.json()["report"]
-        self.assertEqual(report["reviews"][16]["feedback"], "Reason 16")
+        self.assertEqual(report["reviews"][15]["feedback"], "Reason 15")
         self.assertEqual(report["technical"], 7)
-        self.assertEqual((report["points"], report["rating"]), (65, 3.25))
+        self.assertEqual((report["points"], report["rating"]), (57.35, 2.87))
         self.assertEqual(len(report["reviews"]), 17)
+
+    def test_login_limit_and_session(self):
+        self.c.post("/api/logout")
+        response = self.c.post("/api/login", json={**self.user, "remember": True})
+        self.assertIn("Max-Age=604800", response.headers["set-cookie"])
+        self.c.post("/api/logout")
+        for _ in range(8):
+            self.assertEqual(
+                self.c.post(
+                    "/api/login", json={**self.user, "password": "incorrect-password"}
+                ).status_code,
+                401,
+            )
+        self.assertEqual(self.c.post("/api/login", json=self.user).status_code, 429)
+
+    def test_judge(self):
+        import judge
+
+        with patch(
+            "judge.execute",
+            return_value={
+                "code": 0,
+                "didExecute": True,
+                "stdout": [{"text": "HIR 0 7"}, {"text": "HIR 1 false"}],
+            },
+        ):
+            self.assertEqual(
+                judge.grade("repeat", "Python", "example", True)["points"], 4
+            )
+        with patch(
+            "judge.execute",
+            return_value={"code": 1, "stderr": [{"text": "Syntax error"}]},
+        ):
+            result = judge.grade("repeat", "Python", "bad", True)
+            self.assertEqual(result["error"], "Syntax error")
+            self.assertEqual(result["points"], 0)
+        for key, (_, _, kind, tests) in judge.TASKS.items():
+            self.assertEqual(len(tests), 5)
+            for lang in judge.COMPILERS:
+                self.assertIn("solve", judge.harness(lang, "", tests, kind == "matrix"))
 
     def test_resume_files(self):
         from io import BytesIO

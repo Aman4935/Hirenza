@@ -11,7 +11,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PORT=8000
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && useradd --create-home hirenza && chown hirenza /app
-COPY coach.py speech.py main.py questions.json ./
+COPY judge.py coach.py speech.py main.py questions.json ./
 COPY --from=frontend /build/public public
 USER hirenza
 EXPOSE 8000

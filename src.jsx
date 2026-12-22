@@ -131,6 +131,7 @@ function Auth({ run, home, busy }) {
   const [reset, resetMode] = useState(false),
     [notice, notify] = useState("");
   const [signup, set] = useState(true);
+  const [visible, toggle] = useState(false);
   const [invite, requireInvite] = useState(false);
   useEffect(() => {
     api("config")
@@ -153,10 +154,15 @@ function Auth({ run, home, busy }) {
         </p>
       </div>
       <form
+        key={reset ? "reset" : signup ? "signup" : "login"}
         onSubmit={(e) => {
           e.preventDefault();
           const body = Object.fromEntries(new FormData(e.target));
           run(async () => {
+            if ((signup || reset) && body.confirm !== body.password)
+              throw Error("Passwords do not match.");
+            delete body.confirm;
+            body.remember = body.remember === "on";
             if (reset) {
               await api("recover", body);
               resetMode(false);
@@ -192,14 +198,40 @@ function Auth({ run, home, busy }) {
           {reset ? "New password" : "Password"}
           <input
             name="password"
-            type="password"
-            autoComplete={signup ? "new-password" : "current-password"}
+            type={visible ? "text" : "password"}
+            autoComplete={signup || reset ? "new-password" : "current-password"}
             minLength="10"
             maxLength="128"
             required
             placeholder="At least 10 characters"
           />
         </label>
+        {(signup || reset) && (
+          <label>
+            Confirm password
+            <input
+              type={visible ? "text" : "password"}
+              name="confirm"
+              required
+              autoComplete="new-password"
+              placeholder="Repeat password"
+            />
+          </label>
+        )}
+        <label>
+          <input
+            type="checkbox"
+            checked={visible}
+            onChange={(e) => toggle(e.target.checked)}
+          />{" "}
+          Show password
+        </label>
+        {!reset && (
+          <label>
+            <input type="checkbox" name="remember" /> Keep me signed in for 7
+            days
+          </label>
+        )}
         {reset && (
           <label>
             One-time recovery code
@@ -221,6 +253,7 @@ function Auth({ run, home, busy }) {
           onClick={() => {
             resetMode(false);
             set(!signup);
+            toggle(false);
             notify("");
           }}
         >
@@ -696,7 +729,7 @@ function InterviewTurn({
     if (!context.current) context.current = new AudioContext();
     return context.current;
   }
-  function submit(answer) {
+  function submit(answer, extra = {}) {
     if (!canSubmit()) {
       pause();
       return;
@@ -709,6 +742,7 @@ function InterviewTurn({
             index,
             answer,
             camera_active: true,
+            ...extra,
           }),
         );
       } catch (error) {
@@ -1075,48 +1109,65 @@ function InterviewTurn({
         </small>
         <progress value={index + 1} max={s.total} />
         <h2>{q.prompt}</h2>
-        {q.code && (
-          <p>
-            Code editor · Write your solution and tests. Code is reviewed as
-            text.
-          </p>
+        {s.results?.[index - 1] && (
+          <aside>
+            Previous task · {s.results[index - 1].passed}/5 tests passed ·{" "}
+            {s.results[index - 1].points}/20 points
+          </aside>
         )}
-        {q.code ? (
-          <CodeEditor prompt={q.prompt} role={s.role} onChange={setText} />
-        ) : (
-          <textarea
-            className="answer"
-            spellCheck={!q.code}
-            aria-label="Answer"
-            maxLength={12000}
-            value={text}
-            onChange={(e) => {
-              if (hands || job.current) pause();
-              setText(e.target.value);
-            }}
-            placeholder="Your answer…"
+        {q.task ? (
+          <Coding
+            {...{ q, index, url, run, busy, submit, canSubmit, role: s.role }}
           />
+        ) : (
+          <>
+            {q.code && (
+              <p>
+                Legacy task · Text review only. Start a new interview for
+                executable tests.
+              </p>
+            )}
+            {q.code ? (
+              <CodeEditor prompt={q.prompt} role={s.role} onChange={setText} />
+            ) : (
+              <textarea
+                className="answer"
+                spellCheck={!q.code}
+                aria-label="Answer"
+                maxLength={12000}
+                value={text}
+                onChange={(e) => {
+                  if (hands || job.current) pause();
+                  setText(e.target.value);
+                }}
+                placeholder="Your answer…"
+              />
+            )}
+            <p>
+              {q.code
+                ? text.length + " / 12000 characters"
+                : (text.trim() ? text.trim().split(/\s+/).length : 0) +
+                  " words"}{" "}
+              · Only submitted answers are saved.
+            </p>
+            <button
+              disabled={
+                !text.trim() ||
+                text.length > 12000 ||
+                busy ||
+                [
+                  "Listening",
+                  "Opening mic",
+                  "Finishing",
+                  "Transcribing",
+                ].includes(mode)
+              }
+              onClick={() => submit(text)}
+            >
+              {index + 1 === s.total ? "Finish & review" : "Submit answer"} →
+            </button>
+          </>
         )}
-        <p>
-          {q.code
-            ? text.length + " / 12000 characters"
-            : (text.trim() ? text.trim().split(/\s+/).length : 0) +
-              " words"}{" "}
-          · Only submitted answers are saved.
-        </p>
-        <button
-          disabled={
-            !text.trim() ||
-            text.length > 12000 ||
-            busy ||
-            ["Listening", "Opening mic", "Finishing", "Transcribing"].includes(
-              mode,
-            )
-          }
-          onClick={() => submit(text)}
-        >
-          {index + 1 === s.total ? "Finish & review" : "Submit answer"} →
-        </button>
       </section>
     </div>
   );
@@ -1151,8 +1202,9 @@ function Report({ session: s, run, home }) {
           <p>
             {r.technical != null
               ? "AI evaluation of relevance, correctness, clarity and evidence."
-              : "Guided checklist · 5 points per detected marker. This cannot verify accuracy or run code."}{" "}
-            Each answer earns up to 20 points. The total is scaled to 100.
+              : "Guided checklist · 5 points per detected marker for spoken or written responses."}{" "}
+            {s.results && "Coding earns 4 points per passing test. "}Each answer
+            earns up to 20 points. The total is scaled to 100.
           </p>
           <div className="breakdown">
             {r.reviews.map((review, i) => (
@@ -1221,6 +1273,9 @@ function Report({ session: s, run, home }) {
           </small>
           <h2>{q.prompt}</h2>
           <article>{s.answers[i] ?? "No submission"}</article>
+          {s.results?.[i] && !s.results[i].skipped && (
+            <TestResults result={s.results[i]} />
+          )}
           {r.reviews ? (
             <aside>
               <strong>Answer feedback</strong>
@@ -1392,7 +1447,7 @@ const languages = {
   Java: java,
   "C++": cpp,
 };
-function CodeEditor({ role, prompt, onChange }) {
+function CodeEditor({ role, prompt, onChange, onLanguage, signature, locked }) {
   const host = useRef(null),
     editor = useRef(null),
     syntax = useRef(new Compartment());
@@ -1419,7 +1474,7 @@ function CodeEditor({ role, prompt, onChange }) {
     return () => view.destroy();
   }, []);
   return (
-    <div className="ide">
+    <div className="ide" inert={locked ? true : undefined}>
       <label>
         Language
         <select
@@ -1427,6 +1482,7 @@ function CodeEditor({ role, prompt, onChange }) {
           onChange={(e) => {
             const next = e.target.value;
             select(next);
+            onLanguage?.(next);
             editor.current.dispatch({
               effects: syntax.current.reconfigure(languages[next]()),
             });
@@ -1437,8 +1493,147 @@ function CodeEditor({ role, prompt, onChange }) {
           ))}
         </select>
       </label>
+      {signature && <code className="signature">{signature}</code>}
       <div ref={host} />
       <small>Tab indents · Esc then Tab leaves the editor</small>
     </div>
+  );
+}
+
+function TestResults({ result, examples }) {
+  const rows =
+    result?.cases || examples.map(([args, expected]) => ({ args, expected }));
+  return (
+    <div className="cases">
+      <strong role="status">
+        {result
+          ? result.language +
+            " · " +
+            result.passed +
+            "/" +
+            result.total +
+            " tests passed"
+          : "Example tests"}
+      </strong>
+      {result?.error && <pre role="alert">{result.error}</pre>}
+      {rows.map((row, i) => (
+        <div key={i} className="case-row">
+          <span>
+            {result ? (row.passed ? "✓ Pass" : "✗ Fail") : "Test " + (i + 1)}
+          </span>
+          <code>
+            solve({row.args.map((a) => JSON.stringify(a)).join(", ")})
+          </code>
+          <div>
+            Expected <code>{JSON.stringify(row.expected)}</code>
+            {result && (
+              <>
+                {" "}
+                · Got <code>{row.actual}</code>
+              </>
+            )}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Coding({ q, index, url, run, busy, submit, canSubmit, role }) {
+  const [language, setLanguage] = useState(
+    role === "Frontend Developer" ? "JavaScript" : "Python",
+  );
+  const [source, setSource] = useState(""),
+    [consent, allow] = useState(false),
+    [result, show] = useState(null);
+  const [message, setMessage] = useState("");
+  const disabled = busy || !consent || !source.trim() || source.length > 12000;
+  const params = { language, runner_consent: consent };
+  function clear() {
+    show(null);
+    setMessage("");
+  }
+  function preview() {
+    if (!canSubmit()) return;
+    clear();
+    run(async () => {
+      try {
+        show(
+          await api(url.slice(5) + "/run", {
+            ...params,
+            index,
+            answer: source,
+            camera_active: true,
+          }),
+        );
+      } catch (e) {
+        setMessage(e.message);
+      }
+    });
+  }
+  return (
+    <>
+      <p>
+        Write the function shown below. Return your result without printing it.{" "}
+        {language === "Java"
+          ? "Use a static method only. java.util is included."
+          : language === "C++"
+            ? "Standard headers and namespace std are included. Omit main."
+            : ""}
+      </p>
+      <CodeEditor
+        role={role}
+        prompt={q.prompt}
+        locked={busy}
+        signature={q.signatures[language]}
+        onChange={(v) => {
+          clear();
+          setSource(v);
+        }}
+        onLanguage={(v) => {
+          clear();
+          setLanguage(v);
+        }}
+      />
+      <p>
+        {source.length} / 12000 characters · Run checks 3 examples. Submit
+        checks all 5 tests, including 2 unseen cases, and advances. Each pass
+        earns 4 points.
+      </p>
+      <label>
+        <input
+          type="checkbox"
+          checked={consent}
+          disabled={busy}
+          onChange={(e) => allow(e.target.checked)}
+        />{" "}
+        I agree to send this code and test inputs to Compiler Explorer for
+        execution. Results may be cached. Keep secrets out of code.
+      </label>
+      <nav className="run-actions">
+        <button className="quiet" disabled={disabled} onClick={preview}>
+          ▶ Run
+        </button>
+        <button disabled={disabled} onClick={() => submit(source, params)}>
+          Submit code →
+        </button>
+        <button
+          disabled={busy}
+          className="link"
+          onClick={() => {
+            if (
+              window.confirm(
+                "Skip this task for zero points without sending code?",
+              )
+            )
+              submit("Skipped", { skip: true });
+          }}
+        >
+          Skip
+        </button>
+      </nav>
+      {message && <p role="alert">{message}</p>}
+      <TestResults result={result} examples={q.examples} />
+    </>
   );
 }

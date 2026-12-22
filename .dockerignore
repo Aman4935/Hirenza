@@ -11,3 +11,4 @@ public/assets/bundle.js
 !requirements.txt
 !speech.py
 !voice.js
+!judge.py

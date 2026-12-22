@@ -30,6 +30,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.exc import IntegrityError
 
+import judge
 import coach
 import speech
 
@@ -62,6 +63,13 @@ sessions = Table(
     Column("owner", String, index=True),
     Column("version", Integer),
     Column("data", JSON),
+)
+failed_logins = Table(
+    "failed_logins",
+    meta,
+    Column("id", String, primary_key=True),
+    Column("owner", String, index=True),
+    Column("expires", Integer, index=True),
 )
 public = Path(__file__).parent / "public"
 
@@ -117,6 +125,7 @@ def config():
 
 
 class Credentials(BaseModel):
+    remember: bool = False
     invite: str = Field(default="", max_length=128)
     name: str = Field(pattern=r"^[a-zA-Z0-9_-]{3,32}$")
     password: str = Field(min_length=10, max_length=128)
@@ -149,6 +158,7 @@ def account(request: Request):
 def authenticate(body: Credentials, request: Request, response: Response):
     name = body.name.lower()
     key = secrets.token_urlsafe(32)
+    lifetime = 604800 if body.remember else 43200
     with db.begin() as c:
         if request.url.path.endswith("register"):
             invite = os.getenv("INVITE_CODE")
@@ -167,10 +177,25 @@ def authenticate(body: Credentials, request: Request, response: Response):
             except IntegrityError:
                 raise HTTPException(409, "Username already taken.") from None
         else:
+            now = int(time.time())
+            c.execute(failed_logins.delete().where(failed_logins.c.expires <= now))
+            attempts = c.scalars(
+                select(failed_logins.c.id).where(failed_logins.c.owner == name).limit(8)
+            ).all()
+            if len(attempts) >= 8:
+                raise HTTPException(
+                    429, "Too many sign-in attempts. Try again in 5 minutes."
+                )
             saved = c.scalar(select(users.c.password_hash).where(users.c.name == name))
             salt, expected = (saved or "missing:invalid").split(":")
             if not hmac.compare_digest(derive(body.password, salt), expected):
-                raise HTTPException(401, "Invalid username or password.")
+                c.execute(
+                    failed_logins.insert().values(
+                        id=uuid4().hex, owner=name, expires=now + 300
+                    )
+                )
+                return JSONResponse({"detail": "Invalid username or password."}, 401)
+        c.execute(failed_logins.delete().where(failed_logins.c.owner == name))
         c.execute(
             tokens.delete().where(
                 (tokens.c.expires <= time.time()) | (tokens.c.digest == digest(request))
@@ -180,7 +205,7 @@ def authenticate(body: Credentials, request: Request, response: Response):
             tokens.insert().values(
                 owner=name,
                 digest=hashlib.sha256(key.encode()).hexdigest(),
-                expires=int(time.time()) + 604800,
+                expires=int(time.time()) + lifetime,
             )
         )
     response.set_cookie(
@@ -189,7 +214,7 @@ def authenticate(body: Credentials, request: Request, response: Response):
         httponly=True,
         secure=on_vercel or os.getenv("SECURE_COOKIE") == "1",
         samesite="lax",
-        max_age=604800,
+        max_age=lifetime if body.remember else None,
     )
     return {"name": name}
 
@@ -249,6 +274,9 @@ class Setup(BaseModel):
 
 
 class Answer(BaseModel):
+    language: Literal["Python", "JavaScript", "C++", "Java"] | None = None
+    runner_consent: bool = False
+    skip: bool = False
     camera_active: Literal[True]
     index: int = Field(ge=0)
     answer: str = Field(min_length=1, max_length=12000)
@@ -349,6 +377,44 @@ def remove(sid: str, name=Depends(account)):
             raise HTTPException(404, "Interview not found.")
 
 
+def evaluate(sid, name, body, final):
+    if not body.language or not body.runner_consent or not body.answer.strip():
+        raise HTTPException(
+            422, "Select a language, enter code and confirm external execution."
+        )
+    with db.begin() as c:
+        data = c.scalar(
+            select(sessions.c.data).where(owned(sid, name)).with_for_update()
+        )
+        if not data:
+            raise HTTPException(404, "Interview not found.")
+        if data["report"] or expired(data) or body.index != len(data["answers"]):
+            raise HTTPException(409, "Reopen the current question.")
+        task = data["questions"][body.index].get("task")
+        if not task:
+            raise HTTPException(422, "No executable task on this question.")
+        key = f"runs_{body.index}"
+        count = data.get(key, 0)
+        if count >= (25 if final else 20):
+            raise HTTPException(
+                429, "Run limit reached. Submit your solution or skip the task."
+            )
+        data[key] = count + 1
+        updated = c.execute(
+            sessions.update()
+            .where(owned(sid, name), sessions.c.version == body.index)
+            .values(data=data)
+        )
+        if not updated.rowcount:
+            raise HTTPException(409, "Interview changed. Reload the current question.")
+    return judge.grade(task, body.language, body.answer, final)
+
+
+@app.post("/api/interviews/{sid}/run")
+def run_code(sid: str, body: Answer, name=Depends(account)):
+    return evaluate(sid, name, body, False)
+
+
 @app.post("/api/interviews/{sid}/answers")
 def submit(sid: str, body: Answer, name=Depends(account)):
     data = load(sid, name)
@@ -359,7 +425,16 @@ def submit(sid: str, body: Answer, name=Depends(account)):
         return conclude(data, name, i, True)
     if not body.answer.strip():
         raise HTTPException(422, "Enter an answer.")
-    data["answers"].append(body.answer)
+    if data["questions"][i].get("task"):
+        result = (
+            dict(skipped=True, points=0, passed=0, total=5, cases=[], error="")
+            if body.skip
+            else evaluate(sid, name, body, True)
+        )
+        data.setdefault("results", {})[str(i)] = result
+    data["answers"].append(
+        "Skipped" if body.skip and data["questions"][i].get("task") else body.answer
+    )
     if i == 0:
         try:
             follow = coach.followup(
@@ -424,6 +499,7 @@ def reset_password(c, name, password):
         .values(password_hash=salt + ":" + derive(password, salt))
     )
     c.execute(tokens.delete().where(tokens.c.owner == name))
+    c.execute(failed_logins.delete().where(failed_logins.c.owner == name))
     c.execute(recovery.delete().where(recovery.c.owner == name))
 
 
@@ -477,7 +553,7 @@ def manage(
         if body.action == "change":
             reset_password(c, name, body.replacement)
         else:
-            for table in (tokens, recovery, sessions):
+            for table in (tokens, recovery, sessions, failed_logins):
                 c.execute(table.delete().where(table.c.owner == name))
             c.execute(users.delete().where(users.c.name == name))
     response.delete_cookie("hirenza")

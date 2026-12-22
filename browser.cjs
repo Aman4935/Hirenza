@@ -42,6 +42,7 @@ const assert = require("node:assert/strict");
         page.getByRole("button", { name }).first().click();
       const name = "test" + Date.now();
       await page.fill("[name=name]", name);
+      await page.fill("[name=confirm]", "temporary_test_42");
       await page.fill("[name=password]", "temporary_test_42");
       await page.locator("canvas,.face").first().waitFor();
       console.log(
@@ -119,16 +120,19 @@ const assert = require("node:assert/strict");
         if (i === 8 || i === 16) {
           const code = page.locator(".cm-content");
           await code.focus();
-          await page.keyboard.type("def solve(): return 42");
+          await page.keyboard.type("function solve(a){return 42;}");
           await page.selectOption(".ide select", "JavaScript");
           assert.match(await code.innerText(), /return 42/);
+          await page.getByLabel(/I agree to send/).check();
+          await click("Run");
+          await page.getByText(/0\/3 tests passed/).waitFor();
         } else await page.fill("textarea", "A <b>test</b> answer");
         assert.ok(
           await page.evaluate(
             () => document.documentElement.scrollWidth <= innerWidth,
           ),
         );
-        await click(i === 16 ? "Finish" : "Submit answer");
+        await click(i === 8 || i === 16 ? "Submit code" : "Submit answer");
       }
       await page.getByText("Interview complete.").waitFor();
       assert.equal(await page.locator("article").count(), 17);

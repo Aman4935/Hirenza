@@ -8,12 +8,20 @@ Create an account, select Software Engineer, Machine Learning Engineer or Fronte
 
 | Mode | Behavior |
 | --- | --- |
-| Guided | No provider needed. Uses resume excerpts in prepared questions, a fixed follow-up and a structure checklist. Each detected marker earns 5 points. The checklist cannot judge accuracy. |
-| AI | Opt in per interview. With a resume, AI generates project, technical, coding and debugging questions. Without one, only the opener and follow-up are generated. AI reviews submitted answers and suggests a drill. |
+| Guided | No AI key needed. Uses resume excerpts in prepared questions, a fixed follow-up and a structure checklist. Each detected marker earns 5 points. The checklist cannot judge accuracy. |
+| AI | Opt in per interview. With a resume, AI generates project, technical and debugging questions. Without one, only the opener and follow-up are generated. AI reviews submitted answers and suggests a drill. |
 
 New reports show feedback and a next step for each answer. Each question earns up to 20 points. The raw score out of 340 is scaled to 100. If AI grading fails, results explicitly identify the guided checklist fallback. The rating out of five equals total points divided by 20. AI awards up to 10 for correctness and relevance, 5 for clarity and 5 for supporting evidence or tests.
 
-Use a supported browser on localhost or HTTPS for speech features. Dictation is optional and may use a browser vendor's service. Hirenza saves submitted text, not audio. Code is reviewed as text and never executed. AI feedback is for practice only.
+Use a supported browser on localhost or HTTPS for speech features. Dictation is optional and may use a browser vendor's service. Hirenza saves submitted text, not audio. Executable tasks use Compiler Explorer with the candidate’s permission. AI feedback is for practice only.
+
+## Code assessment and sign-in
+
+New interviews have two role-specific programming tasks with fixed input and output contracts. Run executes three examples without advancing. Submit code reruns the current source with two additional cases. Each passing case earns four points, overriding AI and checklist grades for those slots. The report shows inputs, expected values and actual outputs. Prior interviews retain the original prompts and text-only grading.
+
+The server sends a generated driver, test inputs and submitted function to Compiler Explorer (godbolt.org) only after consent. Results may be cached. Never include private data in code. The app compares returned values on the server. This is a practice judge using program output, unsuitable for high-stakes assessment. Use the function signature shown in the editor. Return values instead of printing. C++ includes standard headers and Java wraps a static method in Main. A skipped task earns zero. Availability depends on the external compiler service. There are 20 preview runs per task and five extra attempts reserved for submission.
+
+Sign up with a username and a password of at least ten characters. Confirm the password in the form. A session cookie expires at browser close with a 12-hour server limit. Selecting Keep me signed in extends the session to seven days. Eight failed attempts within five minutes temporarily block sign-in for that username.
 
 ## Run locally on Windows
 
