@@ -66,6 +66,25 @@ class Flow(unittest.TestCase):
         self.assertEqual(result["report"]["points"], 0)
         self.assertEqual(len(result["report"]["reviews"]), 17)
 
+    def test_partial_expiry(self):
+        path = "/api/interviews/" + self.start().json()["id"]
+        self.c.post(
+            path + "/answers",
+            json={
+                "index": 0,
+                "answer": "I tested duplicate IDs because of collisions",
+                "camera_active": True,
+            },
+        ).raise_for_status()
+        with patch("main.expired", return_value=True):
+            data = self.c.post(path + "/expire").json()
+        report = data["report"]
+        self.assertEqual(report["answered"], 1)
+        self.assertEqual(len(report["reviews"]), 17)
+        self.assertGreater(report["points"], 0)
+        self.assertTrue(all(r["points"] == 0 for r in report["reviews"][1:]))
+        self.assertEqual(self.c.get(path).json()["report"], report)
+
     def test_tracks(self):
         import coach
 
@@ -117,25 +136,31 @@ class Flow(unittest.TestCase):
         url = "/api/interviews/" + self.start(ai=True).json()["id"]
         for i in range(17):
             if i == 16:
-                post.return_value = result(
-                    dict(
-                        reviews=[
-                            dict(points=i, feedback="Reason", next_step="Test")
-                            for i in [13] * 17
-                        ],
-                        technical=7,
-                        clarity=8,
-                        evidence=9,
-                        strength="Clear",
-                        improvement="Test",
-                        practice="Repeat",
+                post.side_effect = [
+                    result(
+                        dict(
+                            technical=7,
+                            clarity=8,
+                            evidence=9,
+                            strength="Clear",
+                            improvement="Test",
+                            practice="Repeat",
+                            **{
+                                f"q{j + 1}": dict(
+                                    points=13, feedback=f"Reason {j}", next_step="Test"
+                                )
+                                for j in reversed(range(start, min(start + 6, 17)))
+                            },
+                        )
                     )
-                )
+                    for start in (0, 6, 12)
+                ]
             response = self.c.post(
                 url + "/answers",
                 json={"camera_active": True, "index": i, "answer": "example"},
             )
         report = response.json()["report"]
+        self.assertEqual(report["reviews"][16]["feedback"], "Reason 16")
         self.assertEqual(report["technical"], 7)
         self.assertEqual((report["points"], report["rating"]), (65, 3.25))
         self.assertEqual(len(report["reviews"]), 17)
