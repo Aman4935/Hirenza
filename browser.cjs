@@ -41,6 +41,12 @@ const assert = require("node:assert/strict");
       const click = (name) =>
         page.getByRole("button", { name }).first().click();
       const name = "test" + Date.now();
+      await click("Frontend");
+      await click("Show coaching tip");
+      await page.getByText(/DOM nodes/).waitFor();
+      await click("Log in");
+      await page.getByText("Welcome back").waitFor();
+      await click("Sign up");
       await page.fill("[name=name]", name);
       await page.fill("[name=confirm]", "temporary_test_42");
       await page.fill("[name=password]", "temporary_test_42");

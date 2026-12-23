@@ -136,18 +136,33 @@ function App() {
   };
   if (!user)
     return (
-      <>
-        <header>
-          <strong>
-            <b>H</b> Hirenza
-          </strong>
-          <button className="link theme" onClick={() => setDark(!dark)}>
-            {dark ? "☀ Light" : "☾ Dark"}
-          </button>
-        </header>
-        {error && <div role="alert">{error}</div>}
-        <main>{user === undefined ? "Loading…" : <Auth {...props} />}</main>
-      </>
+      <div className="landing">
+        <main>
+          <div className="portal">
+            <Lobby />
+            <div className="entry" id="access">
+              <nav>
+                <a href="#guide">How it works</a>
+                <button
+                  className="link theme"
+                  aria-label={dark ? "Light mode" : "Dark mode"}
+                  onClick={() => setDark(!dark)}
+                >
+                  {dark ? <Sun size={18} /> : <Moon size={18} />}
+                </button>
+              </nav>
+              {user === undefined ? (
+                <div role="status">Loading Hirenza…</div>
+              ) : (
+                <Auth {...props} error={error} clear={() => setError("")} />
+              )}
+            </div>
+          </div>
+          <div id="guide">
+            <Walkthrough />
+          </div>
+        </main>
+      </div>
     );
   return (
     <Workspace {...props}>
@@ -169,7 +184,122 @@ function App() {
     </Workspace>
   );
 }
-function Auth({ run, home, busy }) {
+function Lobby() {
+  const [pick, choose] = useState(0);
+  const [tip, reveal] = useState(false);
+  const samples = [
+    [
+      "Software",
+      "How would you prevent two customers from booking the same seat?",
+      "Explain how a unique constraint or transaction handles simultaneous requests. Include a test for that race.",
+    ],
+    [
+      "ML",
+      "Your model is accurate in testing but struggles in production. What would you check first?",
+      "Compare training and live data distributions, then check feature processing and label leakage.",
+    ],
+    [
+      "Frontend",
+      "How would you keep a list of 10,000 rows responsive while scrolling?",
+      "Explain how windowing reduces the number of DOM nodes. Describe how you would measure the improvement.",
+    ],
+  ];
+  return (
+    <div className="showcase">
+      <div className="aurora">
+        <Signal />
+      </div>
+      <div className="brand">
+        <span>
+          <AudioLines />
+        </span>
+        Hirenza<a href="#access">Get started ↓</a>
+      </div>
+      <div className="pitch">
+        <small>
+          <Sparkles size={15} /> AI mock interviews
+        </small>
+        <h1>
+          Practice today.
+          <br />
+          <em>Interview better.</em>
+        </h1>
+        <p>
+          Talk through technical questions, write code and get feedback on every
+          answer.
+        </p>
+      </div>
+      <div className="host-demo">
+        <Guide />
+        <span className="nameplate">
+          <i /> Hira · Virtual interviewer
+        </span>
+      </div>
+      <div className="sample">
+        <div className="choices">
+          {samples.map(([role], i) => (
+            <button
+              type="button"
+              key={role}
+              aria-pressed={pick === i}
+              onClick={() => {
+                choose(i);
+                reveal(false);
+              }}
+            >
+              {role}
+            </button>
+          ))}
+        </div>
+        <div aria-live="polite" key={pick + "-" + tip}>
+          <small>{tip ? "Coaching tip" : "Sample question"}</small>
+          <p>{samples[pick][tip ? 2 : 1]}</p>
+        </div>
+        <button type="button" className="reveal" onClick={() => reveal(!tip)}>
+          {tip ? "Back to question" : "Show coaching tip"}
+          <ArrowRight size={15} />
+        </button>
+      </div>
+    </div>
+  );
+}
+function Walkthrough() {
+  return (
+    <div className="walk">
+      <small>How it works</small>
+      <h2>From your résumé to your interview report</h2>
+      <div>
+        {[
+          [
+            Settings2,
+            "Choose your role",
+            "Select your experience level and focus. Add a résumé to practise questions about your projects.",
+          ],
+          [
+            Timer,
+            "Take a 45-minute interview",
+            "Answer 15 technical questions and solve two coding challenges. Keep your camera on throughout.",
+          ],
+          [
+            ChartNoAxesCombined,
+            "Review and retry",
+            "See your score and feedback for each answer. Retry your weakest questions and compare your results.",
+          ],
+        ].map(([Icon, title, copy], i) => (
+          <div key={title}>
+            <div>
+              <Icon />
+              <span>0{i + 1}</span>
+            </div>
+            <h3>{title}</h3>
+            <p>{copy}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+function Auth({ run, home, busy, error, clear }) {
   const [reset, resetMode] = useState(false),
     [notice, notify] = useState("");
   const [signup, set] = useState(true);
@@ -181,20 +311,29 @@ function Auth({ run, home, busy }) {
       .catch(() => requireInvite(true));
   }, []);
   return (
-    <div className="columns">
-      <div>
-        <Guide />
-        <small>INTERVIEW STUDIO</small>
-        <h1>
-          Find your words.
-          <br />
-          <em>Own the interview.</em>
-        </h1>
-        <p>
-          Practice out loud, tackle a coding problem and leave with a plan for
-          your next round.
-        </p>
-      </div>
+    <div className="gate">
+      {!reset && (
+        <div className="switch">
+          {["Sign up", "Log in"].map((v, i) => (
+            <button
+              key={v}
+              type="button"
+              disabled={busy}
+              aria-pressed={signup === (i === 0)}
+              onClick={() => {
+                if (signup !== (i === 0)) {
+                  clear();
+                  set(i === 0);
+                  toggle(false);
+                  notify("");
+                }
+              }}
+            >
+              {v}
+            </button>
+          ))}
+        </div>
+      )}
       <form
         key={reset ? "reset" : signup ? "signup" : "login"}
         onSubmit={(e) => {
@@ -217,7 +356,7 @@ function Auth({ run, home, busy }) {
           });
         }}
       >
-        <small>YOUR WORKSPACE</small>
+        {error && <div role="alert">{error}</div>}
         {notice && <aside>{notice}</aside>}
         <h2>
           {reset
@@ -287,12 +426,19 @@ function Auth({ run, home, busy }) {
           </label>
         )}
         <button disabled={busy}>
-          {reset ? "Reset password" : signup ? "Create account" : "Sign in"} →
+          {busy
+            ? "Please wait…"
+            : reset
+              ? "Reset password"
+              : signup
+                ? "Create account →"
+                : "Sign in →"}
         </button>
         <button
           type="button"
-          className="link"
+          className="link alternate"
           onClick={() => {
+            clear();
             resetMode(false);
             set(!signup);
             toggle(false);
@@ -306,6 +452,8 @@ function Auth({ run, home, busy }) {
             type="button"
             className="link"
             onClick={() => {
+              clear();
+              toggle(false);
               resetMode(!reset);
               notify("");
             }}
