@@ -50,6 +50,26 @@ const assert = require("node:assert/strict");
         (await page.locator("canvas").count()) ? "WebGL" : "fallback",
       );
       await click("Create account");
+      await page.getByRole("button", { name: "Quick navigation" }).waitFor();
+      await page.keyboard.press("Control+k");
+      await page.getByRole("searchbox").fill("performance");
+      await page.keyboard.press("Enter");
+      await page.getByText("Practice activity").waitFor();
+      await click("Quick navigation");
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: "Overview" })
+        .click();
+      await click("Check camera");
+      await page.getByText(/Camera ready/).waitFor();
+      await page.evaluate(
+        () =>
+          (window.preTrack = document
+            .querySelector("dialog video")
+            .srcObject.getVideoTracks()[0]),
+      );
+      await click("Close camera");
+      await page.waitForFunction(() => window.preTrack.readyState === "ended");
       await click("Start new interview");
       await page.locator("input[type=file]").setInputFiles({
         name: "resume.txt",

@@ -1,4 +1,7 @@
 import {
+  Search,
+  X,
+  Timer,
   LayoutDashboard,
   CirclePlus,
   History,
@@ -321,6 +324,232 @@ const views = [
   ["Performance", ChartNoAxesCombined],
   ["Account", Settings2],
 ];
+function QuickNav({ go, busy }) {
+  const dialog = useRef(null),
+    [query, search] = useState("");
+  function show() {
+    search("");
+    dialog.current.showModal();
+  }
+  useEffect(() => {
+    function key(e) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (!dialog.current.open) show();
+        else dialog.current.close();
+      }
+    }
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
+  const options = views
+    .map(([name, Icon], i) => ({ name, Icon, i }))
+    .filter((x) => x.name.toLowerCase().includes(query.trim().toLowerCase()));
+  function select(i) {
+    dialog.current.close();
+    go(i);
+  }
+  return (
+    <>
+      <button className="finder" aria-label="Quick navigation" onClick={show}>
+        <Search />
+        <span>Jump to…</span>
+        <kbd>Ctrl K</kbd>
+      </button>
+      <dialog
+        className="popup"
+        ref={dialog}
+        aria-label="Quick navigation"
+        onClick={(e) => {
+          if (e.target === dialog.current) dialog.current.close();
+        }}
+      >
+        <div>
+          <div className="line">
+            <input
+              type="search"
+              aria-label="Find a page"
+              autoFocus
+              value={query}
+              onChange={(e) => search(e.target.value)}
+              placeholder="Find a page"
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !busy && options.length)
+                  select(options[0].i);
+              }}
+            />
+            <button aria-label="Close" onClick={() => dialog.current.close()}>
+              <X />
+            </button>
+          </div>
+          {options.map(({ name, Icon, i }) => (
+            <button
+              disabled={busy}
+              key={i}
+              className="pick"
+              onClick={() => select(i)}
+            >
+              <Icon />
+              {name}
+              <ChevronRight />
+            </button>
+          ))}
+          {!options.length && <p>No matching pages.</p>}
+        </div>
+      </dialog>
+    </>
+  );
+}
+function DeviceCheck() {
+  const box = useRef(null),
+    video = useRef(null),
+    request = useRef(0);
+  const [status, set] = useState("");
+  function stop() {
+    request.current++;
+    release(video.current?.srcObject);
+    if (video.current) video.current.srcObject = null;
+  }
+  useEffect(() => () => stop(), []);
+  async function start() {
+    box.current.showModal();
+    set("Waiting for camera access…");
+    const id = ++request.current;
+    try {
+      const stream = await openCamera();
+      if (id !== request.current || !box.current?.open) {
+        release(stream);
+        return;
+      }
+      video.current.srcObject = stream;
+      stream.getVideoTracks()[0].onended = () => {
+        if (id === request.current)
+          set("Camera disconnected. Close this window and try again.");
+      };
+    } catch (e) {
+      if (id === request.current) set(e.message);
+    }
+  }
+  return (
+    <>
+      <button className="preflight" onClick={start}>
+        <Video />
+        Check camera
+      </button>
+      <dialog
+        className="popup"
+        aria-label="Camera check"
+        ref={box}
+        onClose={stop}
+      >
+        <div>
+          <div className="line">
+            <h2>Camera check</h2>
+            <button
+              className="quiet"
+              aria-label="Close camera"
+              onClick={() => box.current.close()}
+            >
+              <X />
+            </button>
+          </div>
+          <video
+            autoPlay
+            playsInline
+            muted
+            ref={video}
+            onPlaying={() =>
+              set("Camera ready. Check your framing and lighting.")
+            }
+          />
+          <p role="status">{status}</p>
+          <p>
+            Only you can see this preview. Closing it turns off your camera.
+          </p>
+        </div>
+      </dialog>
+    </>
+  );
+}
+function Signal() {
+  return (
+    <svg
+      className="signal"
+      aria-hidden="true"
+      viewBox="0 0 900 260"
+      preserveAspectRatio="none"
+    >
+      {Array.from({ length: 26 }, (_, i) => (
+        <path
+          key={i}
+          d={`M0 ${215 + i * 3} C320 ${300 - i * 4} 375 ${80 + i * 8} 585 ${175 + i * 3} S785 ${40 + i * 7} 930 ${45 + i * 6}`}
+          fill="none"
+          stroke={i % 3 === 0 ? "#89fff5" : "#afaaff"}
+          strokeWidth="0.85"
+        />
+      ))}
+    </svg>
+  );
+}
+function Activity({ history }) {
+  const [offset, move] = useState(0);
+  const today = new Date();
+  today.setHours(12, 0, 0, 0);
+  const dates = Array.from({ length: 84 }, (_, i) => {
+    const d = new Date(today);
+    d.setDate(d.getDate() - 83 + i);
+    return d;
+  });
+  const totals = new Map();
+  for (const h of history)
+    if (h.report) {
+      const day = new Date(h.created).toDateString();
+      totals.set(day, (totals.get(day) || 0) + 1);
+    }
+  const counts = dates.map((d) => totals.get(d.toDateString()) || 0);
+  return (
+    <section className="activity">
+      <div className="line">
+        <h2>Practice activity</h2>
+        <small>12 weeks</small>
+      </div>
+      <div className="heat">
+        {dates.map((d, i) => (
+          <button
+            key={i}
+            aria-label={d.toDateString() + ", sessions completed " + counts[i]}
+            tabIndex={offset === 83 - i ? 0 : -1}
+            title={d.toDateString() + " · " + counts[i] + " completed"}
+            onKeyDown={(e) => {
+              const delta = {
+                ArrowLeft: -7,
+                ArrowRight: 7,
+                ArrowUp: -1,
+                ArrowDown: 1,
+              }[e.key];
+              if (!delta) return;
+              e.preventDefault();
+              const next = Math.max(0, Math.min(83, i + delta));
+              move(83 - next);
+              e.currentTarget.parentElement.children[next].focus();
+            }}
+            onClick={() => move(83 - i)}
+            aria-pressed={offset === 83 - i}
+            data-count={Math.min(counts[i], 3)}
+          />
+        ))}
+      </div>
+      <p>
+        {dates[83 - offset].toLocaleDateString(undefined, {
+          day: "numeric",
+          month: "short",
+        })}{" "}
+        · {counts[83 - offset]} completed
+      </p>
+    </section>
+  );
+}
+
 function Workspace({
   user,
   session,
@@ -411,6 +640,7 @@ function Workspace({
             <Menu />
           </button>
           <strong>{title}</strong>
+          {!session && <QuickNav go={go} busy={busy} />}
           <span className="today">
             <CalendarDays size={16} />
             {new Date().toLocaleDateString("en-US", {
@@ -894,16 +1124,20 @@ function Dashboard({
             <Performance scored={scored} go={go} />
             {list}
           </div>
-          <Weekly user={user} />
+          <div>
+            <Weekly user={user} />
+            <Activity history={user.history} />
+          </div>
         </div>
       </>
     );
   return (
     <>
       <div className="welcome">
+        <Signal />
         <div className="intro">
           <small>
-            <Sparkles size={16} /> Interview practice
+            <Sparkles size={16} /> Interview studio
           </small>
           <h1>
             {user.history.length ? "Welcome back" : "Welcome"},{" "}
@@ -912,15 +1146,18 @@ function Dashboard({
           <p>
             {active
               ? "Your " + active.role + " session is waiting."
-              : "Practice real interview questions and get feedback on every answer."}
+              : "15 technical questions · 2 coding challenges · 45 minutes"}
           </p>
-          <button
-            disabled={busy}
-            onClick={() => (active ? open(active) : go(1))}
-          >
-            {active ? "Continue interview" : "Start new interview"}
-            <ArrowRight size={18} />
-          </button>
+          <div className="launch">
+            <button
+              disabled={busy}
+              onClick={() => (active ? open(active) : go(1))}
+            >
+              {active ? "Continue interview" : "Start new interview"}
+              <ArrowRight size={18} />
+            </button>
+            <DeviceCheck />
+          </div>
         </div>
         <div className="orbital" aria-hidden="true">
           <span />
@@ -934,11 +1171,13 @@ function Dashboard({
       {metrics}
       <div className="panes">
         <div>
-          {user.history.length ? (
-            list
-          ) : (
-            <section className="tracks">
-              <h2>Choose a practice track</h2>
+          {user.history.length > 0 && list}
+          <section className="paths">
+            <div className="line">
+              <h2>Practice tracks</h2>
+              <small>Choose a role</small>
+            </div>
+            <div>
               {user.roles.map((name, i) => {
                 const Icon = roles[i] || Video;
                 return (
@@ -949,27 +1188,25 @@ function Dashboard({
                       go(1);
                     }}
                   >
-                    <span className="tint">
+                    <span>
                       <Icon />
+                      <ArrowRight />
                     </span>
-                    <div>
-                      <strong>{name}</strong>
-                      <p>
-                        {
-                          [
-                            "Data structures, APIs and system design",
-                            "Model evaluation, data quality and deployment",
-                            "JavaScript, accessibility and performance",
-                          ][i]
-                        }
-                      </p>
-                    </div>
-                    <ChevronRight />
+                    <strong>{name}</strong>
+                    <p>
+                      {
+                        [
+                          "APIs & system design",
+                          "Models & evaluation",
+                          "JavaScript & UI",
+                        ][i]
+                      }
+                    </p>
                   </button>
                 );
               })}
-            </section>
-          )}
+            </div>
+          </section>
         </div>
         <div>
           <Weekly user={user} />
@@ -1154,37 +1391,56 @@ function Interview(props) {
         </label>
         {remaining !== null && (
           <strong className={remaining <= 300 ? "clock urgent" : "clock"}>
-            Time left {String(Math.floor(remaining / 60)).padStart(2, "0")}:
+            <Timer size={16} /> Time left{" "}
+            {String(Math.floor(remaining / 60)).padStart(2, "0")}:
             {String(remaining % 60).padStart(2, "0")}
           </strong>
         )}
       </div>
-      <div className="camera">
-        <video
-          playsInline
-          muted
-          ref={preview}
-          aria-label="Local camera preview"
-        />
-        {connected ? (
-          "● Camera on · Local preview"
-        ) : (
-          <section>
-            <h2>Camera required</h2>
-            <p>Waiting for live video. Reconnect to continue.</p>
-            <button
-              disabled={busy}
-              onClick={() =>
-                run(async () => {
-                  release(stream);
-                  setStream(await openCamera());
-                })
+      <div className="rundown">
+        <div className="steps" aria-label="Question progress">
+          {Array.from({ length: s.total }, (_, i) => (
+            <span
+              key={i}
+              className={
+                i < s.answers.length
+                  ? "answered"
+                  : i === s.answers.length
+                    ? "current"
+                    : ""
               }
             >
-              Reconnect camera
-            </button>
-          </section>
-        )}
+              {i < s.answers.length ? <Check size={14} /> : i + 1}
+            </span>
+          ))}
+        </div>
+        <div className="camera">
+          <video
+            playsInline
+            muted
+            ref={preview}
+            aria-label="Local camera preview"
+          />
+          {connected ? (
+            "● Camera on · Local preview"
+          ) : (
+            <section>
+              <h2>Camera required</h2>
+              <p>Waiting for live video. Reconnect to continue.</p>
+              <button
+                disabled={busy}
+                onClick={() =>
+                  run(async () => {
+                    release(stream);
+                    setStream(await openCamera());
+                  })
+                }
+              >
+                Reconnect camera
+              </button>
+            </section>
+          )}
+        </div>
       </div>
       <div hidden={!connected}>
         <InterviewTurn {...props} {...{ auto, speed, connected, canSubmit }} />
@@ -1637,7 +1893,11 @@ function InterviewTurn({
           {s.level} · {s.role} · {index + 1} / {s.total} ·{" "}
           {q.code ? "Coding" : "Technical"}
         </small>
-        <progress value={index + 1} max={s.total} />
+        <progress
+          aria-label="Current question"
+          value={index + 1}
+          max={s.total}
+        />
         {s.baseline && (
           <aside>
             <strong>Last score · {s.baseline[index].points}/20</strong>
