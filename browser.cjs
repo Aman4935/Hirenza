@@ -50,6 +50,7 @@ const assert = require("node:assert/strict");
         (await page.locator("canvas").count()) ? "WebGL" : "fallback",
       );
       await click("Create account");
+      await click("Start new interview");
       await page.locator("input[type=file]").setInputFiles({
         name: "resume.txt",
         mimeType: "text/plain",
@@ -140,6 +141,8 @@ const assert = require("node:assert/strict");
       assert.equal(await page.locator(".breakdown a").count(), 17);
       assert.match(await page.locator("#answer-0").innerText(), /QuotaLeaf/);
       assert.match(await page.locator("#answer-2").innerText(), /Redis/);
+      await click("Dashboard");
+      if (width === 375) await click("Open navigation");
       await click("Sign out");
       await click("Already registered");
       await page.fill("[name=name]", name);
@@ -147,6 +150,9 @@ const assert = require("node:assert/strict");
       await click("Sign in");
       await click("Report");
       await page.getByText("Interview complete.").waitFor();
+      await click("Start drill");
+      await page.getByText(/Last score/).waitFor();
+      await page.getByText(/1 \/ 3/).waitFor();
       assert.deepEqual(errors, []);
       await page.close();
     }

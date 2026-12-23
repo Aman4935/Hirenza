@@ -309,6 +309,9 @@ def dashboard(name=Depends(account)):
         {k: row[k] for k in ("id", "role", "created", "ai", "report")} for row in rows
     ]
     for item, row in zip(history, rows):
+        item["drill"] = bool(row.get("baseline"))
+        item["submitted"] = len(row["answers"])
+        item["total"] = row.get("total", 5)
         item["expired"] = bool(not row["report"] and expired(row))
     return dict(
         name=name,
@@ -335,8 +338,48 @@ def start(body: Setup, name=Depends(account)):
         answers=[],
         report=None,
     )
+    return save_new(data, name, 2700)
+
+
+class Drill(BaseModel):
+    camera_active: Literal[True]
+    index: int | None = Field(default=None, ge=0)
+
+
+@app.post("/api/interviews/{sid}/practice", status_code=201)
+def practice(sid: str, body: Drill, name=Depends(account)):
+    source = load(sid, name)
+    reviews = (source["report"] or {}).get("reviews")
+    if not reviews or (body.index is not None and body.index >= len(reviews)):
+        raise HTTPException(422, "Choose a scored question from a completed interview.")
+    indices = (
+        [body.index]
+        if body.index is not None
+        else sorted(range(len(reviews)), key=lambda i: reviews[i]["points"])[:3]
+    )
+    questions = [source["questions"][i] for i in indices]
+    baseline = [
+        dict(index=i, points=reviews[i]["points"], tip=reviews[i]["next_step"])
+        for i in indices
+    ]
+    data = dict(
+        id=uuid4().hex,
+        created=datetime.now(timezone.utc).isoformat(),
+        role=source["role"],
+        level=source.get("level", "Mid-level"),
+        ai=source["ai"],
+        questions=questions,
+        answers=[],
+        report=None,
+        baseline=baseline,
+        source=sid,
+    )
+    return save_new(data, name, sum(450 if q.get("code") else 120 for q in questions))
+
+
+def save_new(data, name, duration):
     data["total"] = len(data["questions"])
-    data["deadline"] = time.time() + 45 * 60
+    data["deadline"] = time.time() + duration
     with db.begin() as c:
         c.execute(
             sessions.insert().values(id=data["id"], owner=name, version=0, data=data)
@@ -435,7 +478,7 @@ def submit(sid: str, body: Answer, name=Depends(account)):
     data["answers"].append(
         "Skipped" if body.skip and data["questions"][i].get("task") else body.answer
     )
-    if i == 0:
+    if i == 0 and not data.get("baseline"):
         try:
             follow = coach.followup(
                 data["role"], data["questions"][0]["prompt"], body.answer, data["ai"]

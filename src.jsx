@@ -1,3 +1,29 @@
+import {
+  LayoutDashboard,
+  CirclePlus,
+  History,
+  ChartNoAxesCombined,
+  Settings2,
+  Menu,
+  ArrowLeft,
+  ArrowRight,
+  Sun,
+  Moon,
+  LogOut,
+  AudioLines,
+  Sparkles,
+  MessagesSquare,
+  CalendarDays,
+  Video,
+  Target,
+  Trophy,
+  Check,
+  CodeXml,
+  BrainCircuit,
+  PanelsTopLeft,
+  ChevronRight,
+  Trash2,
+} from "lucide-react";
 import { basicSetup } from "codemirror";
 import { EditorView, keymap } from "@codemirror/view";
 import { Compartment } from "@codemirror/state";
@@ -53,6 +79,7 @@ function App() {
   async function home() {
     const data = await api("dashboard");
     setUser(data);
+    setPage(0);
     setSession(null);
   }
   useEffect(() => {
@@ -74,37 +101,53 @@ function App() {
       throw e;
     }
   }
-  const props = { user, session, run, home, setSession, busy, enter, camera };
+  const [page, setPage] = useState(0);
+  function go(n) {
+    if (session)
+      run(async () => {
+        await home();
+        setPage(n);
+      });
+    else setPage(n);
+  }
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [user?.name, page, session?.id, session?.report, session?.answers.length]);
+  useEffect(() => {
+    if (!user) setPage(0);
+  }, [user]);
+  const props = {
+    user,
+    session,
+    run,
+    home,
+    setSession,
+    busy,
+    enter,
+    camera,
+    go,
+    page,
+    dark,
+    setDark,
+    setUser,
+  };
+  if (!user)
+    return (
+      <>
+        <header>
+          <strong>
+            <b>H</b> Hirenza
+          </strong>
+          <button className="link theme" onClick={() => setDark(!dark)}>
+            {dark ? "☀ Light" : "☾ Dark"}
+          </button>
+        </header>
+        {error && <div role="alert">{error}</div>}
+        <main>{user === undefined ? "Loading…" : <Auth {...props} />}</main>
+      </>
+    );
   return (
-    <>
-      <header>
-        <strong>
-          <b>H</b> Hirenza
-        </strong>
-        <button className="link theme" onClick={() => setDark(!dark)}>
-          {dark ? "☀ Light" : "☾ Dark"}
-        </button>
-        {user && (
-          <nav>
-            <button disabled={busy} className="link" onClick={() => run(home)}>
-              Dashboard
-            </button>
-            <button
-              className="quiet"
-              disabled={busy}
-              onClick={() =>
-                run(async () => {
-                  await api("logout", {});
-                  setUser(null);
-                  setSession(null);
-                })
-              }
-            >
-              Sign out
-            </button>
-          </nav>
-        )}
-      </header>
+    <Workspace {...props}>
       {error && <div role="alert">{error}</div>}
       {busy && (
         <div className="loading" role="status">
@@ -112,11 +155,7 @@ function App() {
         </div>
       )}
       <main>
-        {user === undefined ? (
-          "Loading…"
-        ) : !user ? (
-          <Auth {...props} />
-        ) : !session ? (
+        {!session ? (
           <Dashboard {...props} />
         ) : session.report ? (
           <Report {...props} />
@@ -124,7 +163,7 @@ function App() {
           <Interview key={session.id} {...props} />
         )}
       </main>
-    </>
+    </Workspace>
   );
 }
 function Auth({ run, home, busy }) {
@@ -275,27 +314,388 @@ function Auth({ run, home, busy }) {
     </div>
   );
 }
-function Dashboard({ user, run, setSession, busy, home, setUser, enter }) {
+const views = [
+  ["Overview", LayoutDashboard],
+  ["New interview", CirclePlus],
+  ["My interviews", History],
+  ["Performance", ChartNoAxesCombined],
+  ["Account", Settings2],
+];
+function Workspace({
+  user,
+  session,
+  busy,
+  run,
+  home,
+  setUser,
+  setSession,
+  dark,
+  setDark,
+  page,
+  go,
+  children,
+}) {
+  const [menu, open] = useState(false);
+  const title = session
+    ? session.report
+      ? "Interview report"
+      : "Interview room"
+    : views[page][0];
+  return (
+    <div
+      className={
+        "workspace" +
+        (menu ? " expanded" : "") +
+        (session && !session.report ? " focused" : "")
+      }
+    >
+      {menu && (
+        <button
+          className="veil"
+          aria-label="Close navigation"
+          onClick={() => open(false)}
+        />
+      )}
+      <div className="rail">
+        <div className="brand">
+          <span>
+            <AudioLines size={23} />
+          </span>
+          Hirenza
+        </div>
+        <small>Workspace</small>
+        {views.map(([name, Icon], i) => (
+          <button
+            key={name}
+            disabled={busy}
+            aria-current={!session && page === i ? "page" : undefined}
+            onClick={() => {
+              open(false);
+              go(i);
+            }}
+          >
+            <Icon />
+            {name}
+          </button>
+        ))}
+        <div className="rail-bottom">
+          <button
+            disabled={busy}
+            onClick={() =>
+              run(async () => {
+                await api("logout", {});
+                setUser(null);
+                setSession(null);
+              })
+            }
+          >
+            <LogOut />
+            Sign out
+          </button>
+          <div className="identity">
+            <span>{user.name[0].toUpperCase()}</span>
+            <div>
+              <strong>{user.name}</strong>
+              <div>Candidate</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div className="desk">
+        <div className="deskbar">
+          <button
+            className="menuBtn"
+            aria-label="Open navigation"
+            onClick={() => open(true)}
+          >
+            <Menu />
+          </button>
+          <strong>{title}</strong>
+          <span className="today">
+            <CalendarDays size={16} />
+            {new Date().toLocaleDateString("en-US", {
+              weekday: "short",
+              month: "short",
+              day: "numeric",
+              year: "numeric",
+            })}
+          </span>
+          {session && (
+            <button disabled={busy} onClick={() => go(0)}>
+              <ArrowLeft />
+              Dashboard
+            </button>
+          )}
+          <button
+            aria-label={dark ? "Light mode" : "Dark mode"}
+            onClick={() => setDark(!dark)}
+          >
+            {dark ? <Sun /> : <Moon />}
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function Weekly({ user }) {
+  const key = "hir-goal-" + user.name;
+  const [goal, change] = useState(Number(localStorage.getItem(key)) || 3);
+  const monday = new Date();
+  monday.setHours(0, 0, 0, 0);
+  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+  const finished = user.history.filter(
+    (h) => h.report && new Date(h.created) >= monday,
+  );
+  const pct = Math.min(100, (finished.length * 100) / goal);
+  return (
+    <section className="weekly">
+      <div className="line">
+        <h2>Weekly goal</h2>
+        <select
+          aria-label="Weekly session goal"
+          value={goal}
+          onChange={(e) => {
+            change(Number(e.target.value));
+            localStorage.setItem(key, e.target.value);
+          }}
+        >
+          {[1, 2, 3, 4, 5, 6, 7].map((n) => (
+            <option value={n} key={n}>
+              {n} / week
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="goal">
+        <div className="ring" style={{ "--pct": pct + "%" }}>
+          <strong>{Math.round(pct)}%</strong>
+        </div>
+        <div>
+          <strong>
+            {finished.length} of {goal} sessions
+          </strong>
+          <p>
+            {pct === 100
+              ? "Goal reached this week!"
+              : finished.length
+                ? "Keep practising this week."
+                : "Complete a session to get started."}
+          </p>
+        </div>
+      </div>
+      <div className="days">
+        {["M", "T", "W", "T", "F", "S", "S"].map((label, i) => {
+          const date = new Date(monday);
+          date.setDate(date.getDate() + i);
+          const count = finished.filter(
+            (h) => new Date(h.created).toDateString() === date.toDateString(),
+          ).length;
+          return (
+            <div
+              key={i}
+              title={date.toDateString() + " · " + count + " sessions"}
+            >
+              {label}
+              <span
+                className={
+                  count
+                    ? "checked"
+                    : date.toDateString() === new Date().toDateString()
+                      ? "current"
+                      : ""
+                }
+              >
+                {count ? <Check size={15} /> : date.getDate()}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function Dashboard({
+  user,
+  run,
+  setSession,
+  busy,
+  home,
+  setUser,
+  enter,
+  page,
+  go,
+}) {
+  const [query, search] = useState(""),
+    [filter, choose] = useState("All"),
+    [role, setRole] = useState(user.roles[0]);
   const [resume, setResume] = useState(""),
     [uploadNote, setUploadNote] = useState(""),
     [paste, setPaste] = useState(false),
     [ai, setAI] = useState(false);
-  const completed = user.history.filter((h) => h.report).length;
-  return (
-    <>
-      <div className="columns">
-        <div>
-          <small>YOUR DASHBOARD</small>
-          <h1>
-            Hi, {user.name}.<br />
-            <em>Ready to practice?</em>
-          </h1>
-          <p>
-            {completed} completed · {user.history.length - completed} in
-            progress
-          </p>
-          <Guide />
+  const done = user.history.filter((h) => h.report);
+  const scored = done.filter((h) => h.report.points != null && !h.drill);
+  const latest = scored.find((h) => h.report.reviews);
+  const active = user.history.find((h) => !h.report && !h.expired);
+  const stats = [
+    [Video, "Interviews", done.filter((x) => !x.drill).length],
+    [
+      Target,
+      "Average score",
+      scored.length
+        ? Math.round(
+            scored.reduce((a, h) => a + h.report.points, 0) / scored.length,
+          ) + "%"
+        : "—",
+    ],
+    [
+      Trophy,
+      "Best score",
+      scored.length
+        ? Math.round(Math.max(...scored.map((h) => h.report.points))) + "%"
+        : "—",
+    ],
+    [
+      MessagesSquare,
+      "Answers reviewed",
+      done.reduce((a, h) => a + (h.report.answered ?? 5), 0),
+    ],
+  ];
+  const open = (h) =>
+    run(async () =>
+      h.report || h.expired
+        ? setSession(
+            await api(
+              "interviews/" + h.id + (h.expired ? "/expire" : ""),
+              h.expired ? {} : undefined,
+            ),
+          )
+        : enter("interviews/" + h.id),
+    );
+  const action = (h) =>
+    h.report ? "Report" : h.expired ? "View results" : "Resume";
+  const roles = [CodeXml, BrainCircuit, PanelsTopLeft];
+  const filtered = user.history.filter(
+    (h) =>
+      (h.role + " " + (h.ai ? "AI" : "Guided"))
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()) &&
+      (filter === "All" ||
+        (filter === "Drills"
+          ? h.drill
+          : filter === "Completed"
+            ? h.report
+            : !h.report)),
+  );
+  const list = (
+    <section className="history">
+      <div className="line">
+        <h2>{page === 0 ? "Recent interviews" : "Interview history"}</h2>
+        {page === 0 && (
+          <button className="textbtn" onClick={() => go(2)}>
+            View all <ArrowRight />
+          </button>
+        )}
+      </div>
+      {page === 2 && (
+        <div className="filters">
+          <input
+            aria-label="Search interviews"
+            placeholder="Search role or coaching mode"
+            value={query}
+            onChange={(e) => search(e.target.value)}
+          />
+          <select
+            value={filter}
+            aria-label="Filter history"
+            onChange={(e) => choose(e.target.value)}
+          >
+            {["All", "Completed", "Unfinished", "Drills"].map((f) => (
+              <option key={f}>{f}</option>
+            ))}
+          </select>
         </div>
+      )}
+      {!filtered.length && (
+        <p>
+          {user.history.length
+            ? "No sessions match your filters."
+            : "Completed interviews and saved sessions will appear here."}
+        </p>
+      )}
+      {filtered.slice(0, page === 0 ? 4 : undefined).map((h) => {
+        const Icon = roles[user.roles.indexOf(h.role)] || Video;
+        return (
+          <div className="history-row" key={h.id}>
+            <span className="tint">
+              <Icon />
+            </span>
+            <div className="session-title">
+              <strong>{h.role}</strong>
+              <p>
+                {h.drill ? "Drill · " : ""}
+                {h.ai ? "AI" : "Guided"} ·{" "}
+                {new Date(h.created).toLocaleDateString("en-GB", {
+                  month: "short",
+                  day: "numeric",
+                  year: "numeric",
+                })}
+              </p>
+            </div>
+            <span className={"tag " + (h.report ? "finished" : "")}>
+              {h.report
+                ? h.report.points != null
+                  ? h.report.points + "/100"
+                  : "Complete"
+                : h.expired
+                  ? "Expired"
+                  : h.submitted + "/" + h.total}
+            </span>
+            <button className="quiet" disabled={busy} onClick={() => open(h)}>
+              {action(h)}
+            </button>
+            {page === 2 && (
+              <button
+                className="textbtn"
+                aria-label={"Delete " + h.role}
+                disabled={busy}
+                onClick={() => {
+                  if (
+                    confirm(
+                      "Permanently delete this interview and its answers?",
+                    )
+                  )
+                    run(async () => {
+                      await api("interviews/" + h.id, undefined, "DELETE");
+                      await home();
+                    });
+                }}
+              >
+                <Trash2 />
+              </button>
+            )}
+          </div>
+        );
+      })}
+    </section>
+  );
+  if (page === 4)
+    return (
+      <div className="profile">
+        <section>
+          <small>Candidate profile</small>
+          <h1>{user.name}</h1>
+          <p>Manage your password, recovery code and active sessions.</p>
+          <Security {...{ busy, run, setUser }} />
+        </section>
+      </div>
+    );
+  if (page === 2) return list;
+  if (page === 1)
+    return (
+      <div className="setup">
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -308,19 +708,13 @@ function Dashboard({ user, run, setSession, busy, home, setUser, enter }) {
         >
           <small>45 MINUTES · 15 TECHNICAL + 2 CODING</small>
           <h2>Set up an interview</h2>
-          <aside>
-            <strong>Camera required throughout</strong>
-            <p>
-              Allow video when starting or resuming. Your preview stays on this
-              device. Losing camera access locks the interview. The timer keeps
-              running, even if you leave.
-            </p>
-            Aim for 2 minutes per technical question and 7½ minutes per coding
-            task. Only submitted answers count.
-          </aside>
           <label>
             Target role
-            <select name="roleField">
+            <select
+              name="roleField"
+              value={role}
+              onChange={(e) => setRole(e.target.value)}
+            >
               {user.roles.map((r) => (
                 <option key={r}>{r}</option>
               ))}
@@ -446,61 +840,197 @@ function Dashboard({ user, run, setSession, busy, home, setUser, enter }) {
           </p>
           <button disabled={busy}>Start interview →</button>
         </form>
-      </div>
-      <Progress history={user.history} />
-      <Security {...{ busy, run, setUser }} />
-      <h2>Recent interviews</h2>
-      {!user.history.length && (
-        <section>Your first saved session will appear here.</section>
-      )}
-      {user.history.map((h) => (
-        <section className="row" key={h.id}>
-          <div>
-            <strong>{h.role}</strong>
+        <section className="brief">
+          <span className="tint">
+            <Video />
+          </span>
+          <h2>Interview format</h2>
+          {[
+            ["Time limit", "45 minutes"],
+            ["Technical", "15 questions"],
+            ["Coding", "2 challenges"],
+            ["Feedback", "Score out of 100"],
+          ].map(([k, v]) => (
+            <div className="line" key={k}>
+              <span>{k}</span>
+              <strong>{v}</strong>
+            </div>
+          ))}
+          <aside>
+            <strong>Camera required</strong>
             <p>
-              {new Date(h.created).toLocaleString()} · {h.ai ? "AI" : "Guided"}
-              {h.report?.points != null &&
-                ` · ${h.report.points}/100 · ★ ${h.report.rating}/5`}
+              Video stays on your device. Losing access locks the room. The
+              clock continues even if you leave.
             </p>
+          </aside>
+          <p>
+            Plan for 2 minutes per technical question and 7½ minutes per coding
+            task. Submit before time runs out.
+          </p>
+        </section>
+      </div>
+    );
+  const metrics = (
+    <div className="stat-grid">
+      {stats.map(([Icon, label, value]) => (
+        <section key={label}>
+          <span className="tint">
+            <Icon />
+          </span>
+          <div>
+            <strong>{value}</strong>
+            <div>{label}</div>
           </div>
-          <nav>
-            <button
-              disabled={busy}
-              onClick={() =>
-                run(async () =>
-                  h.report || h.expired
-                    ? setSession(
-                        await api(
-                          "interviews/" + h.id + (h.expired ? "/expire" : ""),
-                          h.expired ? {} : undefined,
-                          h.expired ? "POST" : "GET",
-                        ),
-                      )
-                    : enter("interviews/" + h.id),
-                )
-              }
-            >
-              {h.report ? "Report" : h.expired ? "View results" : "Resume"}
-            </button>
-            <button
-              disabled={busy}
-              className="quiet"
-              onClick={() => {
-                if (
-                  confirm("Permanently delete this interview and its answers?")
-                )
-                  run(async () => {
-                    await api("interviews/" + h.id, undefined, "DELETE");
-                    await home();
-                  });
-              }}
-            >
-              Delete
-            </button>
-          </nav>
         </section>
       ))}
+    </div>
+  );
+  if (page === 3)
+    return (
+      <>
+        {metrics}
+        <div className="panes">
+          <div>
+            <Performance scored={scored} go={go} />
+            {list}
+          </div>
+          <Weekly user={user} />
+        </div>
+      </>
+    );
+  return (
+    <>
+      <div className="welcome">
+        <div className="intro">
+          <small>
+            <Sparkles size={16} /> Interview practice
+          </small>
+          <h1>
+            {user.history.length ? "Welcome back" : "Welcome"},{" "}
+            <span>{user.name}!</span>
+          </h1>
+          <p>
+            {active
+              ? "Your " + active.role + " session is waiting."
+              : "Practice real interview questions and get feedback on every answer."}
+          </p>
+          <button
+            disabled={busy}
+            onClick={() => (active ? open(active) : go(1))}
+          >
+            {active ? "Continue interview" : "Start new interview"}
+            <ArrowRight size={18} />
+          </button>
+        </div>
+        <div className="orbital" aria-hidden="true">
+          <span />
+          <span />
+          <span />
+          <Guide />
+          <Sparkles className="star" />
+          <AudioLines className="wave" />
+        </div>
+      </div>
+      {metrics}
+      <div className="panes">
+        <div>
+          {user.history.length ? (
+            list
+          ) : (
+            <section className="tracks">
+              <h2>Choose a practice track</h2>
+              {user.roles.map((name, i) => {
+                const Icon = roles[i] || Video;
+                return (
+                  <button
+                    key={name}
+                    onClick={() => {
+                      setRole(name);
+                      go(1);
+                    }}
+                  >
+                    <span className="tint">
+                      <Icon />
+                    </span>
+                    <div>
+                      <strong>{name}</strong>
+                      <p>
+                        {
+                          [
+                            "Data structures, APIs and system design",
+                            "Model evaluation, data quality and deployment",
+                            "JavaScript, accessibility and performance",
+                          ][i]
+                        }
+                      </p>
+                    </div>
+                    <ChevronRight />
+                  </button>
+                );
+              })}
+            </section>
+          )}
+        </div>
+        <div>
+          <Weekly user={user} />
+          {latest && (
+            <section className="next">
+              <small>
+                <Sparkles size={16} /> Recommended drill
+              </small>
+              <h2>Retry your 3 lowest scores</h2>
+              <p>
+                {latest.role} · {latest.ai ? "AI feedback" : "Guided practice"}{" "}
+                · Camera required
+              </p>
+              <button
+                disabled={busy}
+                onClick={() =>
+                  run(() => enter("interviews/" + latest.id + "/practice", {}))
+                }
+              >
+                Start drill <ArrowRight size={16} />
+              </button>
+            </section>
+          )}
+        </div>
+      </div>
     </>
+  );
+}
+function Performance({ scored, go }) {
+  const rows = scored.slice(0, 8).reverse();
+  return (
+    <section className="performance">
+      <h2>Score trend</h2>
+      {rows.length ? (
+        <>
+          <p>Last {rows.length} full interviews · Oldest to newest</p>
+          <div className="plot">
+            {rows.map((h, i) => (
+              <div
+                key={h.id}
+                title={
+                  h.role + " · " + new Date(h.created).toLocaleDateString()
+                }
+              >
+                <strong>{Math.round(h.report.points)}</strong>
+                <span style={{ height: Math.max(2, h.report.points * 1.5) }} />
+                {i + 1}
+              </div>
+            ))}
+          </div>
+        </>
+      ) : (
+        <>
+          <p>
+            Complete a full interview to see your scores over time. Drills are
+            tracked separately.
+          </p>
+          <button onClick={() => go(1)}>Set up interview</button>
+        </>
+      )}
+    </section>
   );
 }
 function Interview(props) {
@@ -1108,6 +1638,12 @@ function InterviewTurn({
           {q.code ? "Coding" : "Technical"}
         </small>
         <progress value={index + 1} max={s.total} />
+        {s.baseline && (
+          <aside>
+            <strong>Last score · {s.baseline[index].points}/20</strong>
+            <div>{s.baseline[index].tip}</div>
+          </aside>
+        )}
         <h2>{q.prompt}</h2>
         {s.results?.[index - 1] && (
           <aside>
@@ -1172,14 +1708,48 @@ function InterviewTurn({
     </div>
   );
 }
-function Report({ session: s, run, home }) {
+function Report({ session: s, run, home, busy, enter }) {
   const r = s.report;
   return (
     <>
       <small>
         {s.role} · {s.ai ? "AI COACHING" : "GUIDED PRACTICE"}
       </small>
-      <h1>Interview complete.</h1>
+      <h1>{s.baseline ? "Drill complete." : "Interview complete."}</h1>
+      {s.baseline && (
+        <section className="compare">
+          <h2>Score comparison</h2>
+          {s.baseline.map((b, i) => {
+            const now = r.reviews[i].points,
+              diff = now - b.points;
+            return (
+              <div className="line" key={i}>
+                <span>Question {b.index + 1}</span>
+                <span>
+                  {b.points} → {now} / 20
+                </span>
+                <strong>
+                  {diff > 0 ? "+" : ""}
+                  {diff} pts
+                </strong>
+              </div>
+            );
+          })}
+        </section>
+      )}
+      {r.reviews && s.questions.length > 3 && (
+        <div className="line retry">
+          <span>Retry your three lowest scores · Camera required</span>
+          <button
+            disabled={busy}
+            onClick={() =>
+              run(() => enter("interviews/" + s.id + "/practice", {}))
+            }
+          >
+            Start drill →
+          </button>
+        </div>
+      )}
       {s.timed_out && (
         <aside>
           Time expired · {s.answers.length} of {s.questions.length} submitted.
@@ -1273,6 +1843,22 @@ function Report({ session: s, run, home }) {
           </small>
           <h2>{q.prompt}</h2>
           <article>{s.answers[i] ?? "No submission"}</article>
+          {r.reviews && (
+            <nav className="retry">
+              <button
+                className="quiet"
+                disabled={busy}
+                onClick={() =>
+                  run(() =>
+                    enter("interviews/" + s.id + "/practice", { index: i }),
+                  )
+                }
+              >
+                Retry question · {q.code ? "7½" : "2"} min
+              </button>
+              <span>Camera required</span>
+            </nav>
+          )}
           {s.results?.[i] && !s.results[i].skipped && (
             <TestResults result={s.results[i]} />
           )}
@@ -1297,7 +1883,7 @@ function Security({ busy, run, setUser }) {
   const [action, choose] = useState("recovery"),
     [message, show] = useState("");
   return (
-    <details className="security">
+    <details open className="security">
       <summary>Account security</summary>
       <form
         onSubmit={(e) => {
@@ -1369,55 +1955,6 @@ function Security({ busy, run, setUser }) {
         {message && <aside role="status">{message}</aside>}
       </form>
     </details>
-  );
-}
-function Progress({ history }) {
-  const scored = history
-    .filter((h) => h.report?.technical != null)
-    .slice(0, 8)
-    .reverse();
-  const done = history.filter((h) => h.report);
-  return (
-    <section className="progressCard">
-      <small>Practice history</small>
-      <div className="metrics">
-        <div>
-          <strong>{done.length}</strong>Completed
-        </div>
-        <div>
-          <strong>
-            {done.reduce((n, h) => n + (h.report.answered ?? 5), 0)}
-          </strong>
-          Answers reviewed
-        </div>
-        <div>
-          <strong>{new Set(done.map((d) => d.role)).size}</strong>Roles
-          practiced
-        </div>
-      </div>
-      {scored.length > 0 && (
-        <>
-          <p>Recent AI averages · oldest to newest</p>
-          <div className="bars">
-            {scored.map((s) => {
-              const avg =
-                (s.report.technical + s.report.clarity + s.report.evidence) / 3;
-              return (
-                <div
-                  key={s.id}
-                  title={
-                    s.role + " " + new Date(s.created).toLocaleDateString()
-                  }
-                >
-                  {avg.toFixed(1)}
-                  <div style={{ height: avg * 8 + 2 }} />
-                </div>
-              );
-            })}
-          </div>
-        </>
-      )}
-    </section>
   );
 }
 function live(stream) {

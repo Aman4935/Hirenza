@@ -437,7 +437,7 @@ def assess(session):
         spoken = [
             i for i, q in enumerate(session["questions"][:n]) if not q.get("code")
         ]
-        shortest = min(spoken, key=counts.__getitem__)
+        shortest = min(spoken or range(n), key=counts.__getitem__)
         report = {
             "reviews": [
                 guided_review(q, a)
@@ -451,6 +451,10 @@ def assess(session):
             words=0,
             reviews=[],
             practice="Try another round and submit your first answer within two minutes.",
+        )
+    if n and not session["ai"] and not spoken:
+        report["practice"] = (
+            "Compare your results with each test case and explain the runtime of your solution."
         )
     for q in session["questions"][n:]:
         report["reviews"].append(

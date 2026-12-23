@@ -2,9 +2,13 @@
 
 Hirenza is a self-hosted interview practice studio built with React, Three.js, FastAPI and SQLAlchemy. A floating 3D guide responds to read-aloud and dictation. Reduced-motion preferences and a WebGL fallback are supported.
 
+## Signed-in workspace
+
+Overview shows recent interviews and a weekly goal saved in this browser. Use My interviews to find past reports or resume a session. Performance tracks full interviews separately from drills. From a scored report, retry one question or your three lowest-scoring questions. Drills require camera access and allow two minutes per technical question and 7½ minutes per coding challenge. Each drill saves a separate comparison with the original scores.
+
 ## First interview
 
-Create an account, select Software Engineer, Machine Learning Engineer or Frontend Developer, and optionally paste experience or import a text PDF. Check the extracted text before starting. Allow camera access to start a 45-minute interview. Plan two minutes for each of 15 technical questions (including a follow-up) and 7½ minutes each for coding tasks 9 and 17. You can finish early. The server deadline survives reconnects and sign-outs. At expiry, only submitted answers count and empty slots receive zero. If you leave, open the results from your dashboard. Existing five-question sessions retain their original format. Submitted responses persist across sign-ins. Reopen a report to review coaching notes or print it to PDF.
+Create an account, choose Start new interview, select Software Engineer, Machine Learning Engineer or Frontend Developer, and optionally paste experience or import a text PDF. Check the extracted text before starting. Allow camera access to start a 45-minute interview. Plan two minutes for each of 15 technical questions (including a follow-up) and 7½ minutes each for coding tasks 9 and 17. You can finish early. The server deadline survives reconnects and sign-outs. At expiry, only submitted answers count and empty slots receive zero. If you leave, open the results from your dashboard. Existing five-question sessions retain their original format. Submitted responses persist across sign-ins. Reopen a report to review coaching notes or print it to PDF.
 
 | Mode | Behavior |
 | --- | --- |

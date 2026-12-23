@@ -87,6 +87,7 @@ fs.writeFileSync(audio, wav);
       await p.fill("[name=" + k + "]", v);
     await p.fill("[name=confirm]", user.password);
     await click("Create account");
+    await click("Start new interview");
     await p.uncheck("[name=narrate]");
     await click("Start interview");
     await click("Start hands-free");

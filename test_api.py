@@ -19,6 +19,42 @@ role = "Software Engineer"
 
 
 class Flow(unittest.TestCase):
+    def test_practice(self):
+        path = "/api/interviews/" + self.start().json()["id"]
+        retry = path + "/practice"
+        camera = {"camera_active": True}
+        self.assertEqual(self.c.post(retry, json=camera).status_code, 422)
+        with patch("main.expired", return_value=True):
+            original = self.c.post(path + "/expire").json()
+        for invalid in [{}, {"camera_active": False}, {**camera, "index": 17}]:
+            self.assertEqual(self.c.post(retry, json=invalid).status_code, 422)
+        drill = self.c.post(retry, json=camera).json()
+        self.assertEqual(drill["total"], 3)
+        self.assertEqual([b["points"] for b in drill["baseline"]], [0] * 3)
+        self.assertAlmostEqual(drill["deadline"] - drill["server_time"], 360, delta=3)
+        with patch("coach.followup") as follow:
+            for i in range(3):
+                result = self.c.post(
+                    "/api/interviews/" + drill["id"] + "/answers",
+                    json={
+                        **camera,
+                        "index": i,
+                        "answer": "I tested the cache because it reduced latency by 25%.",
+                    },
+                ).json()
+            follow.assert_not_called()
+        self.assertGreater(result["report"]["points"], 0)
+        code = self.c.post(retry, json={**camera, "index": 8}).json()
+        self.assertAlmostEqual(code["deadline"] - code["server_time"], 450, delta=3)
+        r = self.c.post(
+            "/api/interviews/" + code["id"] + "/answers",
+            json={**camera, "index": 0, "answer": "Skipped", "skip": True},
+        ).json()
+        self.assertEqual(r["report"]["points"], 0)
+        self.assertEqual(self.c.get(path).json()["report"], original["report"])
+        self.c.post("/api/register", json={**self.user, "name": uuid4().hex})
+        self.assertEqual(self.c.post(retry, json=camera).status_code, 404)
+
     def setUp(self):
         self.c = TestClient(app, headers={"X-Hirenza": "1"})
         self.c.__enter__()
