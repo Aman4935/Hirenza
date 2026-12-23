@@ -4,7 +4,7 @@ Hirenza is a self-hosted interview practice studio built with React, Three.js, F
 
 ## Avatar and speech
 
-Run `npm ci --include=dev` and `npm run build` before serving a fresh checkout. The prebuild step uses the pinned MIT-licensed @interviewflowai/talking-avatar 0.3.2 package. It extracts the renderer and speech analysis modules from the package source map and copies the viseme model, Microsoft Rocketbox avatars and both licenses to public/assets/interviewer. Keep credits.txt with the deployed assets. Check the source map layout before upgrading.
+Run `npm ci --include=dev` and `npm run build` before serving a fresh checkout. The prebuild step uses the pinned MIT-licensed @interviewflowai/talking-avatar 0.3.2 package. It extracts the renderer and speech analysis modules from the package source map and copies the viseme model, Microsoft Rocketbox avatars and both licenses to public/assets/interviewer. Keep credits.txt with the deployed assets. Commit public/assets/interviewer with the bundle because Vercel can publish the static files directly from the Git checkout. Check the source map layout before upgrading.
 
 Groq and bundled narration are analyzed locally for mouth shapes before playback. The animation follows the audio output clock and selected speed. Browser speech does not expose the waveform, so device voices use approximate word boundaries when available. Without WebGL the questions remain available as audio and text. No candidate video is sent to the avatar model.
 
