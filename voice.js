@@ -1,3 +1,39 @@
+import { parseVisemeModel } from "./.avatar-build/visemeModel";
+import { VisemeDetector } from "./.avatar-build/visemeDetector";
+import { buildSegments } from "./.avatar-build/coarticulation";
+let weights;
+const timelines = new WeakMap();
+async function analyze(buffer, signal) {
+  if (timelines.has(buffer)) return timelines.get(buffer);
+  weights ??= fetch("/assets/interviewer/viseme-model.bin")
+    .then((r) => {
+      if (!r.ok) throw Error("Model unavailable");
+      return r.arrayBuffer();
+    })
+    .then(parseVisemeModel)
+    .catch((e) => {
+      weights = null;
+      throw e;
+    });
+  const events = [];
+  const detector = new VisemeDetector(
+    await weights,
+    buffer.sampleRate,
+    0,
+    (e) => events.push(e),
+  );
+  const samples = buffer.getChannelData(0);
+  const step = Math.floor(buffer.sampleRate * 0.25);
+  for (let i = 0; i < samples.length; i += step) {
+    signal.throwIfAborted();
+    detector.push(samples.subarray(i, i + step));
+    await new Promise((r) => setTimeout(r, 0));
+  }
+  detector.flush();
+  const timeline = { events, segments: buildSegments(events) };
+  timelines.set(buffer, timeline);
+  return timeline;
+}
 // One abortable operation per turn. The microphone is released before any upload.
 function abortError() {
   return new DOMException("Stopped", "AbortError");
@@ -68,7 +104,9 @@ export async function backup({ prompt, ctx, signal, meter, mode, speed }) {
   await play({ ctx, buffer, speed, meter, signal, mode });
 }
 
-function play({ ctx, buffer, speed, meter, signal, mode }) {
+async function play({ ctx, buffer, speed, meter, signal, mode }) {
+  const timeline = await analyze(buffer, signal).catch(() => null);
+
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     const player = ctx.createBufferSource(),
@@ -84,6 +122,7 @@ function play({ ctx, buffer, speed, meter, signal, mode }) {
     function dispose() {
       clearInterval(timer);
       meter.current = 0;
+      meter.timeline = null;
       player.onended = null;
       player.disconnect();
       analyser.disconnect();
@@ -99,7 +138,9 @@ function play({ ctx, buffer, speed, meter, signal, mode }) {
       dispose();
       resolve();
     };
-    player.start();
+    const start = ctx.currentTime + 0.075;
+    if (timeline) meter.timeline = { ...timeline, ctx, start, speed };
+    player.start(start);
     mode("Speaking");
   });
 }

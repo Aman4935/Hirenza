@@ -2,6 +2,10 @@ import {
   Search,
   X,
   Timer,
+  Play,
+  Square,
+  Mic,
+  Volume2,
   LayoutDashboard,
   CirclePlus,
   History,
@@ -39,6 +43,7 @@ import { java } from "@codemirror/lang-java";
 import { narrate, record, backup } from "./voice";
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
+import Interviewer from "./Interviewer";
 import Guide from "./Guide";
 
 async function api(path, body, method) {
@@ -57,7 +62,7 @@ async function api(path, body, method) {
   return data;
 }
 function App() {
-  const [dark, setDark] = useState(() => localStorage.hirTheme === "dark");
+  const [dark, setDark] = useState(() => localStorage.hirTheme !== "light");
   useEffect(() => {
     document.body.classList.toggle("dark", dark);
     localStorage.hirTheme = dark ? "dark" : "light";
@@ -134,32 +139,93 @@ function App() {
     setDark,
     setUser,
   };
+  const [authPage, authTo] = useState(null);
+  useEffect(() => {
+    if (user) authTo(null);
+  }, [user]);
+  function start(signup) {
+    authTo({ signup });
+    setError("");
+    requestAnimationFrame(() =>
+      document.getElementById("access")?.scrollIntoView({ block: "center" }),
+    );
+  }
   if (!user)
     return (
       <div className="landing">
-        <main>
-          <div className="portal">
-            <Lobby />
-            <div className="entry" id="access">
-              <nav>
-                <a href="#guide">How it works</a>
-                <button
-                  className="link theme"
-                  aria-label={dark ? "Light mode" : "Dark mode"}
-                  onClick={() => setDark(!dark)}
-                >
-                  {dark ? <Sun size={18} /> : <Moon size={18} />}
-                </button>
-              </nav>
-              {user === undefined ? (
-                <div role="status">Loading Hirenza…</div>
-              ) : (
-                <Auth {...props} error={error} clear={() => setError("")} />
-              )}
-            </div>
+        <header className="publicnav">
+          <div className="brand">
+            <span>
+              <AudioLines />
+            </span>
+            Hirenza
           </div>
+          <nav>
+            <a href="#demo">Live demo</a>
+            <a href="#guide">How it works</a>
+            <a href="#questions">FAQs</a>
+          </nav>
+          <div className="navbuttons">
+            <button
+              className="link theme"
+              aria-label={dark ? "Light mode" : "Dark mode"}
+              onClick={() => setDark(!dark)}
+            >
+              {dark ? <Sun size={18} /> : <Moon size={18} />}
+            </button>
+            <button className="loginNav" onClick={() => start(false)}>
+              Log in
+            </button>
+            <button onClick={() => start(true)}>
+              Get started <ArrowRight size={16} />
+            </button>
+          </div>
+        </header>
+        <main>
+          <Lobby start={start} />
           <div id="guide">
             <Walkthrough />
+          </div>
+          <div className="onboard">
+            <div id="questions">
+              <small>FAQs</small>
+              <h2>Before your first interview</h2>
+              {[
+                [
+                  "Do I need a camera?",
+                  "Yes. Check your camera on the dashboard first. Video stays on your device. If you disconnect, the questions lock while the timer continues.",
+                ],
+                [
+                  "Can I answer without a microphone?",
+                  "Yes. Type your answers or use dictation. Cloud voice sends prompts and recorded answers to Groq for speech and transcription.",
+                ],
+                [
+                  "How is my score calculated?",
+                  "Each question is worth 20 points. Coding scores use test cases. Choose AI review for relevance and correctness, or guided practice for an answer structure checklist.",
+                ],
+                [
+                  "Can I use my résumé?",
+                  "Upload a PDF, DOCX or text file at setup. Review the extracted text before you start.",
+                ],
+              ].map(([q, a]) => (
+                <details key={q}>
+                  <summary>{q}</summary>
+                  <p>{a}</p>
+                </details>
+              ))}
+            </div>
+            <div id="access">
+              {user === undefined ? (
+                <p>Loading Hirenza…</p>
+              ) : (
+                <Auth
+                  {...props}
+                  authPage={authPage}
+                  error={error}
+                  clear={() => setError("")}
+                />
+              )}
+            </div>
           </div>
         </main>
       </div>
@@ -184,82 +250,190 @@ function App() {
     </Workspace>
   );
 }
-function Lobby() {
-  const [pick, choose] = useState(0);
-  const [tip, reveal] = useState(false);
+function Lobby({ start }) {
+  const [pick, choose] = useState(0),
+    [tip, reveal] = useState(false),
+    [mode, setMode] = useState(""),
+    [problem, report] = useState("");
+  const meter = useRef(0),
+    job = useRef(),
+    context = useRef();
   const samples = [
     [
       "Software",
-      "How would you prevent two customers from booking the same seat?",
+      "Two customers try to reserve the last seat. How would you prevent double booking?",
       "Explain how a unique constraint or transaction handles simultaneous requests. Include a test for that race.",
     ],
     [
       "ML",
-      "Your model is accurate in testing but struggles in production. What would you check first?",
-      "Compare training and live data distributions, then check feature processing and label leakage.",
+      "A fraud model has 99% accuracy. What would you check before trusting it?",
+      "Check how many transactions are fraudulent. Compare precision and recall with the cost of missing a case.",
     ],
     [
       "Frontend",
-      "How would you keep a list of 10,000 rows responsive while scrolling?",
-      "Explain how windowing reduces the number of DOM nodes. Describe how you would measure the improvement.",
+      "How would you make a search box responsive on a slow connection?",
+      "Discuss debouncing, cancelling stale requests and updating the DOM only with the latest response.",
     ],
   ];
+  function stop() {
+    job.current?.abort();
+    setMode("");
+  }
+  useEffect(() => {
+    const hide = () => {
+      if (document.hidden) stop();
+    };
+    document.addEventListener("visibilitychange", hide);
+    return () => {
+      document.removeEventListener("visibilitychange", hide);
+      job.current?.abort();
+      context.current?.close();
+    };
+  }, []);
+  async function play() {
+    if (mode) {
+      stop();
+      return;
+    }
+    reveal(false);
+    report("");
+    const { signal } = (job.current = new AbortController());
+    setMode("Preparing voice");
+    try {
+      context.current ??= new AudioContext();
+      await backup({
+        prompt: samples[pick][1],
+        ctx: context.current,
+        signal,
+        meter,
+        mode: setMode,
+        speed: 1,
+      });
+    } catch {
+      if (!signal.aborted)
+        report(
+          "Couldn’t play audio. Check browser sound permissions and try again.",
+        );
+    } finally {
+      if (!signal.aborted) setMode("");
+    }
+  }
   return (
-    <div className="showcase">
-      <div className="aurora">
-        <Signal />
-      </div>
-      <div className="brand">
-        <span>
-          <AudioLines />
-        </span>
-        Hirenza<a href="#access">Get started ↓</a>
-      </div>
-      <div className="pitch">
+    <div className="spotlight">
+      <div className="copy">
         <small>
-          <Sparkles size={15} /> AI mock interviews
+          <AudioLines size={17} />
+          AI interview practice
         </small>
         <h1>
-          Practice today.
+          Practice out loud.
           <br />
-          <em>Interview better.</em>
+          <em>
+            Get better at <br />
+            interviews.
+          </em>
         </h1>
         <p>
-          Talk through technical questions, write code and get feedback on every
-          answer.
+          Meet your AI interviewer, work through real coding challenges and get
+          specific feedback on every answer.
         </p>
+        <div className="cta">
+          <button
+            onClick={() => {
+              stop();
+              start(true);
+            }}
+          >
+            Start practising <ArrowRight size={18} />
+          </button>
+          <button className="outline" onClick={play}>
+            {mode ? <Square size={15} /> : <Play size={16} />}
+            {mode ? "Stop demo" : "Hear a question"}
+          </button>
+        </div>
+        <div className="facts">
+          <span>
+            <Timer />
+            45 minutes
+          </span>
+          <span>
+            <MessagesSquare />
+            15 technical questions
+          </span>
+          <span>
+            <CodeXml />2 coding tasks
+          </span>
+        </div>
       </div>
-      <div className="host-demo">
-        <Guide />
-        <span className="nameplate">
-          <i /> Hira · Virtual interviewer
-        </span>
-      </div>
-      <div className="sample">
-        <div className="choices">
-          {samples.map(([role], i) => (
+      <div className="broadcast" id="demo">
+        <div className="screen">
+          <Interviewer mode={mode} meter={meter} />
+          <div className="caption">
+            <div>
+              <small>{tip ? "Coaching tip" : "Sample question"}</small>
+              <button
+                onClick={() => {
+                  stop();
+                  reveal(!tip);
+                }}
+              >
+                {tip ? "Back to question" : "Show coaching tip"}{" "}
+                <ChevronRight size={15} />
+              </button>
+            </div>
+            <p aria-live="polite">{samples[pick][tip ? 2 : 1]}</p>
+            <div>
+              <button
+                className="listen"
+                aria-label={mode ? "Stop playback" : "Play sample"}
+                onClick={play}
+              >
+                {mode ? <Square size={14} /> : <Play size={15} />}
+              </button>
+              <Wave meter={meter} />
+            </div>
+          </div>
+        </div>
+        <div className="roles">
+          {samples.map(([name], i) => (
             <button
-              type="button"
-              key={role}
-              aria-pressed={pick === i}
+              key={i}
+              aria-pressed={i === pick}
               onClick={() => {
+                stop();
                 choose(i);
                 reveal(false);
+                report("");
               }}
             >
-              {role}
+              {name}
             </button>
           ))}
         </div>
-        <div aria-live="polite" key={pick + "-" + tip}>
-          <small>{tip ? "Coaching tip" : "Sample question"}</small>
-          <p>{samples[pick][tip ? 2 : 1]}</p>
-        </div>
-        <button type="button" className="reveal" onClick={() => reveal(!tip)}>
-          {tip ? "Back to question" : "Show coaching tip"}
-          <ArrowRight size={15} />
-        </button>
+        {problem && <p role="alert">{problem}</p>}
       </div>
+    </div>
+  );
+}
+function Wave({ meter }) {
+  const el = useRef(null);
+  useEffect(() => {
+    const id = setInterval(() => {
+      el.current?.style.setProperty("--power", meter.current);
+    }, 50);
+    return () => clearInterval(id);
+  }, [meter]);
+  return (
+    <div aria-hidden="true" ref={el} className="waves">
+      {Array.from({ length: 54 }, (_, i) => (
+        <span
+          key={i}
+          style={{
+            height: 5 + 18 * Math.sin(i * 17) ** 2,
+            animationDelay: -i * 0.11 + "s",
+          }}
+        />
+      ))}
     </div>
   );
 }
@@ -299,10 +473,18 @@ function Walkthrough() {
     </div>
   );
 }
-function Auth({ run, home, busy, error, clear }) {
+function Auth({ run, home, busy, error, clear, authPage }) {
   const [reset, resetMode] = useState(false),
     [notice, notify] = useState("");
-  const [signup, set] = useState(true);
+  const [signup, set] = useState(authPage?.signup ?? true);
+  useEffect(() => {
+    if (authPage) {
+      set(authPage.signup);
+      resetMode(false);
+      toggle(false);
+      notify("");
+    }
+  }, [authPage]);
   const [visible, toggle] = useState(false);
   const [invite, requireInvite] = useState(false);
   useEffect(() => {
@@ -1562,7 +1744,9 @@ function Interview(props) {
             </span>
           ))}
         </div>
-        <div className="camera">
+      </div>
+      <InterviewTurn {...props} {...{ auto, speed, connected, canSubmit }}>
+        <div className={connected ? "camera inset" : "camera reconnect"}>
           <video
             playsInline
             muted
@@ -1570,7 +1754,7 @@ function Interview(props) {
             aria-label="Local camera preview"
           />
           {connected ? (
-            "● Camera on · Local preview"
+            <span>You · Local</span>
           ) : (
             <section>
               <h2>Camera required</h2>
@@ -1589,14 +1773,12 @@ function Interview(props) {
             </section>
           )}
         </div>
-      </div>
-      <div hidden={!connected}>
-        <InterviewTurn {...props} {...{ auto, speed, connected, canSubmit }} />
-      </div>
+      </InterviewTurn>
     </div>
   );
 }
 function InterviewTurn({
+  children,
   session: s,
   connected,
   canSubmit,
@@ -1647,6 +1829,7 @@ function InterviewTurn({
     job.current = null;
     finish.current = null;
     meter.current = 0;
+    meter.word = null;
   }
   function pause() {
     switchHands(false);
@@ -1846,10 +2029,18 @@ function InterviewTurn({
       voices.find((v) => v.lang.startsWith("en"));
     if (preferred) voice.voice = preferred;
     voice.lang = preferred?.lang || "en-US";
-    voice.onboundary = () => {
+    // Device speech does not expose PCM. Approximate the visible consonants
+    // from word boundaries and return to neutral at the end of each word.
+    voice.onboundary = (e) => {
+      const word = q.prompt.slice(e.charIndex).split(/\s/)[0];
+      meter.word = { text: word.toLowerCase(), at: performance.now(), speed };
+
       meter.current = 0.85;
       clearTimeout(timer.current);
-      timer.current = setTimeout(() => (meter.current = 0.08), 110);
+      timer.current = setTimeout(
+        () => (meter.current = 0),
+        Math.min(800, word.length * 65) / speed,
+      );
     };
     voice.onend = () => {
       playback.current = null;
@@ -1858,6 +2049,8 @@ function InterviewTurn({
       afterSpeech();
     };
     voice.onerror = () => {
+      meter.current = 0;
+      meter.word = null;
       switchHands(false);
       setMode("");
       setHint(
@@ -1941,102 +2134,104 @@ function InterviewTurn({
     }
   }
   return (
-    <div className="columns">
-      <div>
+    <div className={"columns call" + (connected ? "" : " offline-call")}>
+      <div className="conference">
         <div className="host">
-          <small>HIRA · VIRTUAL INTERVIEWER</small>
-          <Guide mode={mode} meter={meter} />
+          <Interviewer mode={mode} meter={meter} speaker={speaker} />
+          {children}
           <div className="soundbars" aria-hidden="true" ref={bar} />
         </div>
-        {user.voice && (
-          <div className="voice-options">
-            <label>
-              Interviewer voice
-              <select
-                value={speaker}
-                disabled={!!mode || busy || hands}
-                onChange={(e) => {
-                  setSpeaker(e.target.value);
-                  setNotice("");
-                }}
-              >
-                <option value="hannah">Hannah · Groq</option>
-                <option value="troy">Troy · Groq</option>
-                <option value="device">Device voice</option>
-              </select>
-            </label>
-            {cloud && (
-              <p>
-                Groq receives question text for speech and your recorded answers
-                for Whisper. Hirenza saves only submitted text. Hands-free
-                submits after 2.3 seconds of silence and a 5-second review. Use
-                headphones.
-              </p>
-            )}
-            {cloud && !q.code && (
-              <button
-                disabled={busy || (!hands && !!text.trim())}
-                onClick={() => {
-                  if (hands) {
-                    pause();
-                    return;
-                  }
-                  switchHands(true);
-                  read();
-                }}
-              >
-                {hands ? "Pause hands-free" : "Start hands-free"}
-              </button>
-            )}
-          </div>
-        )}
-        <nav className="controls">
-          {mode ? (
-            <button
-              className="quiet"
-              disabled={mode === "Finishing"}
-              onClick={finishVoice}
-            >
-              {mode.startsWith("Sending")
-                ? "Keep editing"
-                : mode === "Finishing"
-                  ? "Finishing transcript…"
-                  : mode === "Listening" && cloud
-                    ? "Finish answer"
-                    : "Stop audio"}
-            </button>
-          ) : (
-            <>
-              <button disabled={busy} className="quiet" onClick={read}>
-                ▶ Read aloud
-              </button>
-              {!q.code && (cloud || Speech) && (
-                <button
-                  disabled={busy}
-                  className="quiet"
-                  onClick={() => (cloud ? capture(false) : listen())}
+        <div hidden={!connected}>
+          {user.voice && (
+            <div className="voice-options">
+              <label>
+                Interviewer voice
+                <select
+                  value={speaker}
+                  disabled={!!mode || busy || hands}
+                  onChange={(e) => {
+                    setSpeaker(e.target.value);
+                    setNotice("");
+                  }}
                 >
-                  ● Dictate
+                  <option value="hannah">Hannah · Groq</option>
+                  <option value="troy">Troy · Groq</option>
+                  <option value="device">Device voice</option>
+                </select>
+              </label>
+              {cloud && (
+                <p>
+                  Groq receives question text for speech and your recorded
+                  answers for Whisper. Hirenza saves only submitted text.
+                  Hands-free submits after 2.3 seconds of silence and a 5-second
+                  review. Use headphones.
+                </p>
+              )}
+              {cloud && !q.code && (
+                <button
+                  disabled={busy || (!hands && !!text.trim())}
+                  onClick={() => {
+                    if (hands) {
+                      pause();
+                      return;
+                    }
+                    switchHands(true);
+                    read();
+                  }}
+                >
+                  {hands ? "Pause hands-free" : "Start hands-free"}
                 </button>
               )}
-            </>
+            </div>
           )}
-        </nav>
-        <p role="status">
-          {notice}{" "}
-          {hint ||
-            (mode === "Listening" && cloud
-              ? "Listening for up to 2 minutes. Press Escape to cancel."
-              : mode.startsWith("Sending")
-                ? mode + " · Type to cancel."
-                : cloud
-                  ? "Dictate to review manually, or start hands-free for automatic turns."
-                  : Speech
-                    ? "Your browser may send speech to its voice service. Review the transcript before submitting."
-                    : "Dictation unavailable in this browser.")}
-        </p>
+          <nav className="controls">
+            {mode ? (
+              <button
+                className="quiet"
+                disabled={mode === "Finishing"}
+                onClick={finishVoice}
+              >
+                {mode.startsWith("Sending")
+                  ? "Keep editing"
+                  : mode === "Finishing"
+                    ? "Finishing transcript…"
+                    : mode === "Listening" && cloud
+                      ? "Finish answer"
+                      : "Stop audio"}
+              </button>
+            ) : (
+              <>
+                <button disabled={busy} className="quiet" onClick={read}>
+                  <Volume2 size={17} /> Read aloud
+                </button>
+                {!q.code && (cloud || Speech) && (
+                  <button
+                    disabled={busy}
+                    className="quiet"
+                    onClick={() => (cloud ? capture(false) : listen())}
+                  >
+                    <Mic size={17} /> Dictate
+                  </button>
+                )}
+              </>
+            )}
+          </nav>
+          <p role="status">
+            {notice}{" "}
+            {hint ||
+              (mode === "Listening" && cloud
+                ? "Listening for up to 2 minutes. Press Escape to cancel."
+                : mode.startsWith("Sending")
+                  ? mode + " · Type to cancel."
+                  : cloud
+                    ? "Dictate to review manually, or start hands-free for automatic turns."
+                    : Speech
+                      ? "Your browser may send speech to its voice service. Review the transcript before submitting."
+                      : "Dictation unavailable in this browser.")}
+          </p>
+        </div>
       </div>
-      <section key={index}>
+      <section hidden={!connected} key={index}>
         <small>
           {s.level} · {s.role} · {index + 1} / {s.total} ·{" "}
           {q.code ? "Coding" : "Technical"}

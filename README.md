@@ -1,6 +1,14 @@
 # Hirenza
 
-Hirenza is a self-hosted interview practice studio built with React, Three.js, FastAPI and SQLAlchemy. A floating 3D guide responds to read-aloud and dictation. Reduced-motion preferences and a WebGL fallback are supported.
+Hirenza is a self-hosted interview practice studio built with React, Three.js, FastAPI and SQLAlchemy. The public demo and interview room feature a 3D interviewer. Try a sample question with audio before signing up. In the room, your camera appears as a local preview. Choose Hannah or Troy when Groq speech is configured. The dashboard retains the floating guide.
+
+## Avatar and speech
+
+Run `npm ci --include=dev` and `npm run build` before serving a fresh checkout. The prebuild step uses the pinned MIT-licensed @interviewflowai/talking-avatar 0.3.2 package. It extracts the renderer and speech analysis modules from the package source map and copies the viseme model, Microsoft Rocketbox avatars and both licenses to public/assets/interviewer. Keep credits.txt with the deployed assets. Check the source map layout before upgrading.
+
+Groq and bundled narration are analyzed locally for mouth shapes before playback. The animation follows the audio output clock and selected speed. Browser speech does not expose the waveform, so device voices use approximate word boundaries when available. Without WebGL the questions remain available as audio and text. No candidate video is sent to the avatar model.
+
+After building, run `node sync-test.cjs` with Chromium installed for Playwright to verify mouth-shape detection, speed and cancellation. Set CHROMIUM_PATH to use an existing Chromium binary.
 
 ## Signed-in workspace
 

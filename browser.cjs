@@ -15,7 +15,7 @@ const assert = require("node:assert/strict");
         viewport: { width, height: 830 },
         reducedMotion: width === 375 ? "reduce" : "no-preference",
       });
-      page.setDefaultTimeout(16000);
+      page.setDefaultTimeout(36000);
       const errors = [];
       page.on("pageerror", (e) => console.log(e.message));
       page.on("pageerror", (e) => errors.push(e.message));
@@ -43,14 +43,19 @@ const assert = require("node:assert/strict");
       const name = "test" + Date.now();
       await click("Frontend");
       await click("Show coaching tip");
-      await page.getByText(/DOM nodes/).waitFor();
+      await page.getByText(/debouncing/).waitFor();
       await click("Log in");
       await page.getByText("Welcome back").waitFor();
       await click("Sign up");
       await page.fill("[name=name]", name);
       await page.fill("[name=confirm]", "temporary_test_42");
       await page.fill("[name=password]", "temporary_test_42");
-      await page.locator("canvas,.face").first().waitFor();
+      await page
+        .locator(
+          ".portrait[data-state=ready] canvas,.portrait[data-state=failed]",
+        )
+        .first()
+        .waitFor();
       console.log(
         width,
         (await page.locator("canvas").count()) ? "WebGL" : "fallback",

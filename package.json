@@ -3,7 +3,8 @@
   "private": true,
   "scripts": {
     "build": "esbuild src.jsx --bundle --minify --outfile=public/assets/bundle.js",
-    "test": "node offline/test.cjs"
+    "test": "node offline/test.cjs",
+    "prebuild": "node prepare-avatar.cjs"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",
@@ -14,6 +15,7 @@
     "@codemirror/state": "^6.7.6",
     "@codemirror/theme-one-dark": "^6.1.3",
     "@codemirror/view": "^6.44.4",
+    "@interviewflowai/talking-avatar": "0.3.2",
     "codemirror": "^6.0.2",
     "lucide-react": "^0.468.0",
     "react": "19.3.1",
