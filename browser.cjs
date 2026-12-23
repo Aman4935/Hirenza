@@ -20,6 +20,7 @@ const assert = require("node:assert/strict");
       page.on("pageerror", (e) => console.log(e.message));
       page.on("pageerror", (e) => errors.push(e.message));
       await page.addInitScript(() => {
+        localStorage.hirVoice = "device";
         window.SpeechRecognition = class {
           start() {}
           abort() {}

@@ -2,6 +2,8 @@ import json
 import os
 import tempfile
 import unittest
+from pathlib import Path
+
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -14,11 +16,23 @@ os.environ.pop("INVITE_CODE", None)
 import httpx
 from fastapi.testclient import TestClient
 from main import app
+import coach
 
 role = "Software Engineer"
 
 
 class Flow(unittest.TestCase):
+    def test_standard_narration(self):
+        clips = json.loads(
+            (Path(__file__).parent / "public/assets/voices.json").read_text(
+                encoding="utf8"
+            )
+        )
+        for role in coach.BANK:
+            for level in ("Junior", "Mid-level", "Senior"):
+                for question in coach.plan(role, "", False, level):
+                    self.assertTrue(clips[question["prompt"]])
+
     def test_practice(self):
         path = "/api/interviews/" + self.start().json()["id"]
         retry = path + "/practice"

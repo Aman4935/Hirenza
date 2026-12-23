@@ -1798,7 +1798,14 @@ function InterviewTurn({
     index = s.answers.length,
     q = s.questions[index];
   const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const [speaker, setSpeaker] = useState("hannah"),
+  const blockedVoice = useRef(false);
+  const [speaker, setSpeaker] = useState(() =>
+      localStorage.hirVoice === "device"
+        ? "device"
+        : user.voice && localStorage.hirVoice !== "local"
+          ? "hannah"
+          : "local",
+    ),
     [hands, setHands] = useState(false);
   const [notice, setNotice] = useState("");
   const handsRef = useRef(false),
@@ -1876,41 +1883,52 @@ function InterviewTurn({
   }
   async function read() {
     const signal = startJob();
-    if (!cloud) {
+    setNotice("");
+    if (speaker === "device") {
       deviceSpeech();
       return;
     }
-    try {
-      await narrate({
-        url,
-        index,
-        voice: speaker,
-        ctx: contextForVoice(),
-        speed,
-        signal,
-        meter,
-        mode: setMode,
-        cache: clips.current,
-      });
-      if (!signal.aborted) afterSpeech();
-    } catch (e) {
-      if (signal.aborted) return;
-      setNotice(e.message + " Trying backup narration.");
+    setMode("Preparing voice");
+    if (cloud && speaker !== "local" && !blockedVoice.current) {
       try {
-        await backup({
-          prompt: q.prompt,
+        await narrate({
+          url,
+          index,
+          voice: speaker,
           ctx: contextForVoice(),
+          speed,
           signal,
           meter,
           mode: setMode,
-          speed,
+          cache: clips.current,
         });
-        if (!signal.aborted) {
-          setNotice("Using built-in neural narration.");
-          afterSpeech();
-        }
-      } catch {
-        if (!signal.aborted) deviceSpeech();
+        if (!signal.aborted) afterSpeech();
+        return;
+      } catch (e) {
+        if (signal.aborted) return;
+        if (e.message.includes("Orpheus terms")) blockedVoice.current = true;
+        setNotice("Cloud speech unavailable. Trying built-in narration.");
+      }
+    }
+    try {
+      await backup({
+        prompt: q.prompt,
+        ctx: contextForVoice(),
+        signal,
+        meter,
+        mode: setMode,
+        speed,
+      });
+      if (!signal.aborted) {
+        setNotice("Using built-in neural narration.");
+        afterSpeech();
+      }
+    } catch {
+      if (!signal.aborted) {
+        setNotice(
+          "Using device speech for this question. Mouth movement is approximate.",
+        );
+        deviceSpeech();
       }
     }
   }
@@ -2142,48 +2160,54 @@ function InterviewTurn({
           <div className="soundbars" aria-hidden="true" ref={bar} />
         </div>
         <div hidden={!connected}>
-          {user.voice && (
-            <div className="voice-options">
-              <label>
-                Interviewer voice
-                <select
-                  value={speaker}
-                  disabled={!!mode || busy || hands}
-                  onChange={(e) => {
-                    setSpeaker(e.target.value);
-                    setNotice("");
-                  }}
-                >
-                  <option value="hannah">Hannah · Groq</option>
-                  <option value="troy">Troy · Groq</option>
-                  <option value="device">Device voice</option>
-                </select>
-              </label>
-              {cloud && (
-                <p>
-                  Groq receives question text for speech and your recorded
-                  answers for Whisper. Hirenza saves only submitted text.
-                  Hands-free submits after 2.3 seconds of silence and a 5-second
-                  review. Use headphones.
-                </p>
-              )}
-              {cloud && !q.code && (
-                <button
-                  disabled={busy || (!hands && !!text.trim())}
-                  onClick={() => {
-                    if (hands) {
-                      pause();
-                      return;
-                    }
-                    switchHands(true);
-                    read();
-                  }}
-                >
-                  {hands ? "Pause hands-free" : "Start hands-free"}
-                </button>
-              )}
-            </div>
-          )}
+          <div className="voice-options">
+            <label>
+              Interviewer voice
+              <select
+                value={speaker}
+                disabled={!!mode || busy || hands}
+                onChange={(e) => {
+                  setSpeaker(e.target.value);
+                  blockedVoice.current = false;
+                  localStorage.hirVoice = e.target.value;
+                  setNotice("");
+                }}
+              >
+                {user.voice && (
+                  <>
+                    <option value="hannah">Hannah · Groq</option>
+                    <option value="troy">Troy · Groq</option>
+                  </>
+                )}
+                <option value="local">Built-in neural</option>
+                <option value="device">Device voice</option>
+              </select>
+            </label>
+            {cloud && (
+              <p>
+                {speaker === "local"
+                  ? "Built-in speech is local. Dictation and hands-free mode send recorded answers to Groq for Whisper."
+                  : "Groq receives question text for speech and recorded answers for Whisper."}{" "}
+                Hirenza saves only submitted text. Hands-free submits after 2.3
+                seconds of silence and a 5-second review. Use headphones.
+              </p>
+            )}
+            {cloud && !q.code && (
+              <button
+                disabled={busy || (!hands && !!text.trim())}
+                onClick={() => {
+                  if (hands) {
+                    pause();
+                    return;
+                  }
+                  switchHands(true);
+                  read();
+                }}
+              >
+                {hands ? "Pause hands-free" : "Start hands-free"}
+              </button>
+            )}
+          </div>
           <nav className="controls">
             {mode ? (
               <button
