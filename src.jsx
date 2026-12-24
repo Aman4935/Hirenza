@@ -182,7 +182,21 @@ function App() {
           </div>
         </header>
         <main>
-          <Lobby start={start} />
+          <div className="portal">
+            <Lobby />
+            <div id="access">
+              {user === undefined ? (
+                <p>Loading Hirenza…</p>
+              ) : (
+                <Auth
+                  {...props}
+                  authPage={authPage}
+                  error={error}
+                  clear={() => setError("")}
+                />
+              )}
+            </div>
+          </div>
           <div id="guide">
             <Walkthrough />
           </div>
@@ -190,6 +204,8 @@ function App() {
             <div id="questions">
               <small>FAQs</small>
               <h2>Before your first interview</h2>
+            </div>
+            <div>
               {[
                 [
                   "Do I need a camera?",
@@ -213,18 +229,6 @@ function App() {
                   <p>{a}</p>
                 </details>
               ))}
-            </div>
-            <div id="access">
-              {user === undefined ? (
-                <p>Loading Hirenza…</p>
-              ) : (
-                <Auth
-                  {...props}
-                  authPage={authPage}
-                  error={error}
-                  clear={() => setError("")}
-                />
-              )}
             </div>
           </div>
         </main>
@@ -250,7 +254,7 @@ function App() {
     </Workspace>
   );
 }
-function Lobby({ start }) {
+function Lobby() {
   const [pick, choose] = useState(0),
     [tip, reveal] = useState(false),
     [mode, setMode] = useState(""),
@@ -326,31 +330,11 @@ function Lobby({ start }) {
           AI interview practice
         </small>
         <h1>
-          Practice out loud.
+          Practice today.
           <br />
-          <em>
-            Get better at <br />
-            interviews.
-          </em>
+          <em>Interview better.</em>
         </h1>
-        <p>
-          Meet your AI interviewer, work through real coding challenges and get
-          specific feedback on every answer.
-        </p>
-        <div className="cta">
-          <button
-            onClick={() => {
-              stop();
-              start(true);
-            }}
-          >
-            Start practising <ArrowRight size={18} />
-          </button>
-          <button className="outline" onClick={play}>
-            {mode ? <Square size={15} /> : <Play size={16} />}
-            {mode ? "Stop demo" : "Hear a question"}
-          </button>
-        </div>
+        <p className="intro">Practise with a 3D interviewer and get feedback on each answer.</p>
         <div className="facts">
           <span>
             <Timer />
@@ -385,7 +369,7 @@ function Lobby({ start }) {
             <div>
               <button
                 className="listen"
-                aria-label={mode ? "Stop playback" : "Play sample"}
+                aria-label={mode ? "Stop demo" : "Hear a question"}
                 onClick={play}
               >
                 {mode ? <Square size={14} /> : <Play size={15} />}
@@ -1803,7 +1787,7 @@ function InterviewTurn({
       localStorage.hirVoice === "device"
         ? "device"
         : user.voice && localStorage.hirVoice !== "local"
-          ? "hannah"
+          ? (localStorage.hirVoice === "troy" ? "troy" : "hannah")
           : "local",
     ),
     [hands, setHands] = useState(false);
@@ -2043,7 +2027,9 @@ function InterviewTurn({
     voice.rate = speed;
     const voices = window.speechSynthesis.getVoices();
     const preferred =
+      voices.find((v) => v.lang === "en-IN" && /natural|neural/i.test(v.name)) ||
       voices.find((v) => v.lang === "en-IN") ||
+      voices.find((v) => v.lang.startsWith("en") && /natural|neural/i.test(v.name)) ||
       voices.find((v) => v.lang.startsWith("en"));
     if (preferred) voice.voice = preferred;
     voice.lang = preferred?.lang || "en-US";
@@ -2208,7 +2194,7 @@ function InterviewTurn({
               </button>
             )}
           </div>
-          <nav className="controls">
+          <nav className="controls" aria-label="Interview audio">
             {mode ? (
               <button
                 className="quiet"
@@ -2248,7 +2234,7 @@ function InterviewTurn({
                 : mode.startsWith("Sending")
                   ? mode + " · Type to cancel."
                   : cloud
-                    ? "Dictate to review manually, or start hands-free for automatic turns."
+                    ? (q.code ? "Read the task aloud or work directly in the editor." : hands ? "Hands-free is on. Press Escape to pause." : "Dictate to review manually, or start hands-free for automatic turns.")
                     : Speech
                       ? "Your browser may send speech to its voice service. Review the transcript before submitting."
                       : "Dictation unavailable in this browser.")}

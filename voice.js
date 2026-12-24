@@ -75,10 +75,8 @@ export async function narrate({
 }) {
   await ctx.resume();
   if (ctx.state !== "running") throw Error("Tap Read aloud to enable sound.");
-  let total = 1;
-  for (let part = 0; part < total; part++) {
+  async function prepare(part) {
     signal.throwIfAborted();
-    mode("Preparing voice");
     const id = [url, index, voice, part].join(":");
     if (!cache.has(id)) {
       const r = await post(url + "/speech", { index, part, voice }, signal);
@@ -86,9 +84,23 @@ export async function narrate({
       signal.throwIfAborted();
       cache.set(id, { buffer, count: Number(r.headers.get("X-Parts")) || 1 });
     }
-    const { buffer, count } = cache.get(id);
-    total = count;
-    await play({ ctx, buffer, speed, meter, signal, mode });
+    const clip = cache.get(id);
+    await analyze(clip.buffer, signal).catch(() => null);
+    signal.throwIfAborted();
+    return clip;
+  }
+  mode("Preparing voice");
+  let clip = await prepare(0);
+  for (let part = 0; ; part++) {
+    // Decode one clause ahead while the current clause plays.
+    const next = part + 1 < clip.count
+      ? prepare(part + 1).catch(error => ({ error }))
+      : null;
+    await play({ ctx, buffer: clip.buffer, speed, meter, signal, mode });
+    if (!next) break;
+    mode("Preparing voice");
+    clip = await next;
+    if (clip.error) throw clip.error;
   }
 }
 

@@ -1989,7 +1989,7 @@ section[id^="answer"] {
 .portrait {
   height: 100%;
   width: 100%;
-  background: #d3c4ae;
+  background: #c4cddd;
 }
 .office,
 .character,
@@ -1999,7 +1999,7 @@ section[id^="answer"] {
 }
 .office {
   inset: -12px;
-  background: linear-gradient(110deg, #f4e5d3, #d6c4b1 47%, #aa846e);
+  background: linear-gradient(110deg, #e9f1ff, #bdcde0 47%, #7589a2);
   filter: blur(5px);
 }
 .office div {
@@ -2008,8 +2008,8 @@ section[id^="answer"] {
 .office div:first-child {
   inset: 0 72% 0 0;
   background:
-    repeating-linear-gradient(90deg, #fff9ed 0 35%, #bcb7b0 36% 39%), #fff;
-  box-shadow: 14px 0 38px #fff9ed;
+    repeating-linear-gradient(90deg, #f2f8ff 0 35%, #bcb7b0 36% 39%), #fff;
+  box-shadow: 14px 0 38px #f2f8ff;
 }
 .office div:nth-child(2) {
   right: -6%;
@@ -2017,9 +2017,9 @@ section[id^="answer"] {
   height: 100%;
   top: 8%;
   background:
-    repeating-linear-gradient(#ac784e 0 3%, transparent 3% 25%),
-    linear-gradient(90deg, #8f6544, #6e4c34);
-  border: 11px solid #b18058;
+    repeating-linear-gradient(#475976 0 3%, transparent 3% 25%),
+    linear-gradient(90deg, #293c58, #1e2f49);
+  border: 11px solid #465b78;
 }
 .office div:nth-child(2):after {
   content: "";
@@ -2092,16 +2092,16 @@ section[id^="answer"] {
 }
 /* Public site */
 .landing {
-  --coral: #ff9479;
+  --primary: #3568ff;
   --line: #9994aa42;
   --muted: #636275;
   --text: #1e1d2a;
   --pane: #fff;
-  --base: #faf7f6;
-  --warm: #b6452f;
+  --base: #f4f7ff;
+  --highlight: #244edd;
   color: var(--text);
   background:
-    radial-gradient(ellipse 42% 28% at 72% 18%, #ef855d1c, transparent),
+    radial-gradient(ellipse 42% 28% at 15% 20%, #2b63fc2e, transparent),
     var(--base);
   min-height: 100vh;
   overflow: clip;
@@ -2110,9 +2110,9 @@ section[id^="answer"] {
 .dark .workspace.focused {
   --muted: #b3b4c4;
   --text: #f7f6fc;
-  --pane: #1b1e2b;
-  --base: #10121c;
-  --warm: #ffa18c;
+  --pane: #101726;
+  --base: #070a12;
+  --highlight: #81abff;
 }
 .landing main,
 .landing header {
@@ -2130,9 +2130,9 @@ section[id^="answer"] {
   padding: 0;
 }
 .publicnav .brand span {
-  background: linear-gradient(135deg, #ffb192, #ff785f);
-  color: #261920;
-  box-shadow: 0 5px 23px #fa6b4a32;
+  background: linear-gradient(135deg, #55acff, #2b50ff);
+  color: white;
+  box-shadow: 0 5px 23px #1758ff45;
 }
 .publicnav nav {
   gap: 30px;
@@ -2148,15 +2148,13 @@ section[id^="answer"] {
   padding: 9px;
 }
 .publicnav a:hover {
-  color: var(--warm);
+  color: var(--highlight);
 }
 .navbuttons,
-.cta,
 .facts,
 .facts span,
 .spotlight small,
 .navbuttons button,
-.cta button,
 .caption > div,
 .caption button,
 .roles,
@@ -2166,63 +2164,49 @@ section[id^="answer"] {
   gap: 10px;
 }
 .navbuttons button:last-child,
-.cta button:first-child,
 .landing .gate button:not([type="button"]) {
-  background: var(--coral);
-  color: #291b1b;
+  background: var(--primary);
+  color: white;
   box-shadow: none;
 }
 .navbuttons button:last-child {
   font-size: 14px;
   padding: 12px 18px;
 }
-.spotlight {
+
+.portal {
   display: grid;
-  grid-template-columns: 1fr 1.02fr;
+  grid-template-columns: 1.1fr 1fr;
+  gap: 8%;
   align-items: center;
-  gap: 5%;
-  padding: clamp(54px, 7vw, 100px) 0;
   isolation: isolate;
+  padding: 38px 0 50px;
+}
+.spotlight {
+  min-width: 0;
 }
 .copy small,
 .landing .walk small,
 .onboard small {
-  color: var(--warm);
+  color: var(--highlight);
 }
 .copy h1 {
-  font-size: clamp(41px, 5.15vw, 78px);
-  letter-spacing: -0.06em;
-  line-height: 1.045;
-  margin: 22px 0;
+  font-size: clamp(39px, 4.5vw, 67px);
+  letter-spacing: -0.058em;
+  line-height: 1.025;
+  margin: 14px 0 18px;
 }
-.copy em {
-  color: var(--text);
+.landing .copy em {
+  color: var(--highlight);
+  background: linear-gradient(100deg, #3874ff, #2593c3);
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
 }
-.copy h1::first-line {
-  color: var(--warm);
-}
-.landing .copy p {
-  font-size: clamp(17px, 1.45vw, 21px);
-  color: var(--muted);
-  max-width: 515px;
-  line-height: 1.55;
-  margin: 0 0 32px;
-}
-.cta {
-  flex-wrap: wrap;
-  gap: 14px;
-}
-.cta button {
-  padding: 16px 22px;
-  font-size: 16px;
-}
-.cta .outline {
-  background: transparent;
-  border: 1px solid var(--line);
-  color: inherit;
+.dark .landing .copy em {
+  background-image: linear-gradient(105deg, #739aff, #77deff);
 }
 .facts {
-  margin-top: 26px;
+  margin: 0 0 20px;
   gap: 18px;
   flex-wrap: wrap;
   font-size: 13px;
@@ -2233,7 +2217,7 @@ section[id^="answer"] {
 }
 .facts svg {
   width: 16px;
-  color: var(--warm);
+  color: var(--highlight);
 }
 .broadcast {
   position: relative;
@@ -2245,27 +2229,27 @@ section[id^="answer"] {
   z-index: -1;
   inset: -28%;
   border-radius: 50%;
-  border: 1px solid #ff936d1c;
+  border: 1px solid #4988ff26;
   box-shadow:
-    0 0 0 66px #ff957004,
-    0 0 0 67px #ff95700d,
-    0 0 0 140px #ff957004,
-    0 0 0 141px #ff95700d;
+    0 0 0 66px #417aff04,
+    0 0 0 67px #417aff0d,
+    0 0 0 140px #417aff04,
+    0 0 0 141px #417aff0d;
   pointer-events: none;
 }
 .screen {
   border-radius: 28px;
-  height: clamp(405px, 37vw, 554px);
+  height: clamp(375px, 30vw, 452px);
   box-shadow:
     0 34px 64px -30px #0008,
     0 0 0 7px #ffffff0a;
   border: 1px solid var(--line);
 }
 .screen .portrait {
-  background: linear-gradient(#cdbda4, #4e403a);
+  background: linear-gradient(#bdcde5, #253754);
 }
 .screen .character {
-  bottom: 17%;
+  bottom: 25%;
 }
 .caption {
   position: absolute;
@@ -2288,7 +2272,7 @@ section[id^="answer"] {
   font-size: 12px;
   text-transform: none;
   letter-spacing: 0;
-  color: #ffb19c;
+  color: #9fc4ff;
   font-weight: 600;
 }
 .caption button {
@@ -2300,8 +2284,8 @@ section[id^="answer"] {
   width: 30px;
   height: 30px;
   border-radius: 50%;
-  color: #23171b;
-  background: var(--coral);
+  color: white;
+  background: var(--primary);
   justify-content: center;
 }
 .landing .caption p {
@@ -2318,7 +2302,7 @@ section[id^="answer"] {
 }
 .waves span {
   flex: 1;
-  background: #ff9b80;
+  background: #649bff;
   border-radius: 4px;
   transform: scaleY(calc(0.28 + var(--power, 0)));
   transition: transform 0.07s;
@@ -2335,8 +2319,8 @@ section[id^="answer"] {
   font-size: 14px;
 }
 .roles button[aria-pressed="true"] {
-  color: var(--warm);
-  background: #ff876919;
+  color: var(--highlight);
+  background: #367aff2b;
 }
 .landing .walk {
   border-block: 1px solid var(--line);
@@ -2354,7 +2338,7 @@ section[id^="answer"] {
   border: 1px solid var(--line);
 }
 .landing .walk > div > div > div {
-  color: var(--warm);
+  color: var(--highlight);
 }
 .landing .walk p,
 .landing details p {
@@ -2384,7 +2368,7 @@ section[id^="answer"] {
 }
 .landing .gate .link,
 .landing .switch button[aria-pressed="true"] {
-  color: var(--warm);
+  color: var(--highlight);
 }
 .dark .landing .switch button[aria-pressed="true"] {
   background: #ffffff14;
@@ -2393,19 +2377,19 @@ section[id^="answer"] {
   background: none;
 }
 .landing .gate input {
-  accent-color: var(--warm);
+  accent-color: var(--highlight);
 }
 /* Interview room */
 .workspace.focused {
-  --accent: #be482e;
-  --tint: #ffede8;
-  --bg: #f7f6f7;
+  --accent: #355ee1;
+  --tint: #e8efff;
+  --bg: #f3f6ff;
 }
 .dark .workspace.focused {
-  --accent: #ffad96;
-  --tint: #3c292b;
-  --bg: #10121c;
-  --paper: #1b1e2b;
+  --accent: #8eb8ff;
+  --tint: #1a2d52;
+  --bg: #070a12;
+  --paper: #101726;
   --edge: #303344;
   --soft: #b3b4c4;
 }
@@ -2433,8 +2417,8 @@ section[id^="answer"] {
 }
 .focused .steps .current,
 .focused .studio button:not(.quiet, .link, .textbtn) {
-  background: #ff967b;
-  color: #271a1b;
+  background: #3568ff;
+  color: white;
   box-shadow: none;
 }
 .conference {
@@ -2455,7 +2439,7 @@ section[id^="answer"] {
   z-index: 3;
 }
 .focused .host .soundbars:after {
-  background: #ff9479;
+  background: #3568ff;
 }
 .focused .studio .camera.inset {
   position: absolute;
@@ -2698,7 +2682,7 @@ section[id^="answer"] {
 }
 .broadcast:before {
   box-shadow: none;
-  outline: 1px solid #ff947911;
+  outline: 1px solid #3568ff11;
   outline-offset: 64px;
 }
 .office {
@@ -2748,4 +2732,170 @@ section[id^="answer"] {
   left: 1px;
   top: 1px;
   height: 1px;
+}
+
+.portal #access {
+  background: var(--pane);
+  border: 1px solid var(--line);
+  padding: 6px 8%;
+  border-radius: 26px;
+  box-shadow: 0 22px 80px #0001;
+}
+.dark .portal #access {
+  background: linear-gradient(140deg, #131c30, #0c1120);
+  box-shadow: 0 16px 72px #0003;
+}
+.portal .broadcast:before {
+  inset: -20% -10%;
+  border-color: #3475ff21;
+}
+.portal .facts {
+  margin: 0 0 18px;
+}
+.landing .switch button[aria-pressed="true"] {
+  color: var(--highlight);
+}
+.dark .landing .switch button[aria-pressed="true"] {
+  background: #1c345e;
+  color: #a6caff;
+}
+.landing .gate button:not([type="button"]),
+.publicnav .navbuttons button:last-child {
+  background: linear-gradient(110deg, #396ef3, #3956f7);
+  color: white;
+}
+.landing .gate input:focus {
+  outline-color: #4586ff55;
+  border-color: #6195ff;
+}
+.landing :focus-visible {
+  outline-color: #5d98ff;
+}
+.portal .screen {
+  border-radius: 22px;
+}
+.portal .caption {
+  padding: 12px 16px;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+}
+.portal .roles {
+  margin-top: 14px;
+}
+.portal .caption p {
+  font-size: 16px;
+}
+@media (max-width: 1000px) {
+  .portal {
+    gap: 4%;
+  }
+  .portal #access {
+    padding: 0 6%;
+  }
+}
+@media (max-width: 830px) {
+  .portal {
+    display: block;
+    padding: 20px 0 32px;
+  }
+  .portal .broadcast {
+    margin-top: 15px;
+  }
+  .portal #access {
+    margin-top: 28px;
+  }
+  .portal .screen {
+    height: 395px;
+  }
+  .portal .caption p {
+    font-size: 14px;
+  }
+  .portal .facts {
+    font-size: 11px;
+    gap: 9px;
+  }
+  .portal .facts span {
+    gap: 4px;
+  }
+  .portal .facts svg {
+    width: 13px;
+  }
+}
+
+/* Camera framing and session controls */
+.landing .copy .intro {
+  max-width: 40ch;
+  color: var(--muted);
+  font-size: clamp(15px, 1.25vw, 18px);
+  line-height: 1.5;
+  margin: 0 0 16px;
+}
+.dark .office {
+  background: linear-gradient(115deg, #b0c4e2, #647fa6 48%, #172b48);
+}
+.dark .office div:first-child { opacity: .75; }
+.portrait:before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(#08152e54, transparent 21%, transparent 76%, #070e204a);
+}
+.focused .studio .host .portrait .framing {
+  position: absolute;
+  z-index: 3;
+  bottom: 14px;
+  left: 14px;
+  padding: 9px 13px;
+  border-radius: 24px;
+  background: #071329cf;
+  color: white;
+  font-size: 12px;
+  border: 1px solid #ffffff40;
+  backdrop-filter: blur(10px);
+}
+.focused .studio .host .portrait .framing:hover { background: #174ac8; }
+.portrait[data-close="true"] .character { inset: -6% -10% -14%; }
+.portrait[data-mode="Speaking"] .status,
+.portrait[data-mode="Listening"] .status {
+  background: #123eb7;
+  box-shadow: 0 0 0 4px #438aff44;
+}
+.dark .focused .studio .toolbar,
+.dark .focused .studio .call > section,
+.dark .focused .conference > div:not(.host) {
+  background: linear-gradient(125deg, #111c32, #0b1221 75%);
+  border: 1px solid #263958;
+}
+.focused .conference > div:not(.host) {
+  margin-top: 12px;
+  border: 1px solid var(--edge);
+  padding: 14px;
+  border-radius: 18px;
+}
+.focused .conference .controls button {
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  min-height: 44px;
+}
+.focused .conference .controls button:hover { border-color: var(--accent); }
+.focused .conference p[role="status"] { margin: 10px 0 0; font-size: 13px; }
+.dark .focused .studio .host { border: 1px solid #385780; }
+.dark .focused .studio .answer { background: #070e1c; border-color: #2b4164; }
+.focused .studio .answer:focus { border-color: #518cff; outline: 3px solid #3578ff26; }
+@media (max-width: 480px) {
+  .focused .conference > div:not(.host) { padding: 10px; }
+  .focused .voice-options { grid-template-columns: minmax(0, 1fr); }
+  .focused .voice-options p { grid-row: auto; }
+  .focused .voice-options select { width: 100%; }
+  .portrait .onair, .portrait .status, .host .portrait .status {
+    top: 9px;
+    font-size: 10px;
+    padding: 6px 8px;
+  }
+  .portrait .onair { left: 8px; }
+  .portrait .status, .host .portrait .status { right: 8px; }
+  .landing .copy .intro { font-size: 14px; }
 }

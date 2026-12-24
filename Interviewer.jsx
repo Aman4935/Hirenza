@@ -1,13 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
 import { AvatarRenderer } from "./.avatar-build/renderer";
 import { mouthAt, isSpeakingAt } from "./.avatar-build/coarticulation";
-import { AudioLines } from "lucide-react";
+import { AudioLines, ScanFace, ZoomOut } from "lucide-react";
 
 export default function Interviewer({ meter, mode, speaker }) {
   const mount = useRef(null),
     state = useRef(mode);
   state.current = mode;
   const [status, set] = useState("loading");
+  const [close, setClose] = useState(false);
   const actor = speaker === "troy" ? "male" : "female";
   useEffect(() => {
     let renderer,
@@ -15,6 +16,7 @@ export default function Interviewer({ meter, mode, speaker }) {
     const host = mount.current;
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
     set("loading");
+    let head, rest, energy = 0, previous = 0, nodAt = -Infinity;
     const frame = () => {
       const track = meter.timeline;
       const now = performance.now();
@@ -45,11 +47,22 @@ export default function Interviewer({ meter, mode, speaker }) {
                 : "aa";
         visemes = { [shape]: meter.current * (word ? 0.65 : 0.5) };
       }
-      // Add a small shift in posture during speech.
-      if (renderer?.model && !reduced.matches) {
-        const t = now / 1000;
-        renderer.model.rotation.y = 0.026 * Math.sin(t * 0.85);
-        renderer.model.rotation.x = (talk ? 0.012 : 0.005) * Math.sin(t * 3.1);
+      // Animate the neck joint relative to its bind pose. Keep the torso still.
+      if (head) {
+        head.rotation.copy(rest);
+        if (!reduced.matches) {
+          const t = now / 1000;
+          const dt = Math.min(0.1, t - previous);
+          previous = t;
+          energy += ((talk ? meter.current : 0) - energy) * (1 - Math.exp(-8 * dt));
+          if (state.current === "Listening" && meter.current > 0.12 && t - nodAt > 5.5)
+            nodAt = t;
+          const phase = Math.min(1, (t - nodAt) / 0.72);
+          const nod = 0.055 * Math.sin(Math.PI * phase) ** 2;
+          head.rotateX(nod + 0.009 * Math.sin(t * 1.6) + energy * 0.03);
+          head.rotateY(0.018 * Math.sin(t * 0.74) + 0.009 * Math.sin(t * 1.39));
+          head.rotateZ(0.012 * Math.sin(t * 0.89) - energy * 0.012);
+        }
       }
       return {
         visemes,
@@ -68,7 +81,10 @@ export default function Interviewer({ meter, mode, speaker }) {
     try {
       renderer = new AvatarRenderer(host, frame);
       renderer.load("/assets/interviewer/" + actor + ".glb").then(() => {
-        if (!disposed) set("ready");
+        if (disposed) return;
+        head = renderer.model?.getObjectByName("Head");
+        rest = head?.rotation.clone();
+        set("ready");
       }, fail);
     } catch {
       fail();
@@ -80,7 +96,7 @@ export default function Interviewer({ meter, mode, speaker }) {
     };
   }, [actor, meter]);
   return (
-    <div className="portrait" data-state={status}>
+    <div className="portrait" data-state={status} data-close={close} data-mode={mode}>
       <div className="office" aria-hidden="true">
         <div />
         <div />
@@ -94,8 +110,15 @@ export default function Interviewer({ meter, mode, speaker }) {
         </div>
       )}
       <span className="onair">
-        <i /> {actor === "male" ? "Troy" : "Hira"} · AI interviewer
+        <i /> {actor === "male" ? "Troy" : speaker === "hannah" ? "Hannah" : "Hira"} · AI interviewer
       </span>
+      {speaker && status === "ready" && (
+        <button type="button" className="quiet framing" aria-label="Close-up view"
+          aria-pressed={close} onClick={() => setClose(!close)}>
+          {close ? <ZoomOut size={16} /> : <ScanFace size={16} />}
+          {close ? "Wider view" : "Close-up"}
+        </button>
+      )}
       <span className="status">{mode || "Ready"}</span>
     </div>
   );

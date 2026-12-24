@@ -34,6 +34,38 @@ const assert = require("node:assert/strict");
       format: "iife",
     }).outputFiles[0].text;
     await page.addScriptTag({ content: js });
+    // Serve two short clauses and confirm the second is requested before
+    // the first finishes, without reordering audio or losing the mouth track.
+    const sequence = await page.evaluate(async () => {
+      const ctx = new AudioContext();
+      const meter = { current: 0 };
+      const log = [];
+      const original = window.fetch;
+      const samples = await (await original("/assets/voices.json")).json();
+      const clip = Uint8Array.from(atob(Object.values(samples)[0]), c => c.charCodeAt(0));
+      window.fetch = (url, options) => {
+        if (url !== "/test/speech") return original(url, options);
+        const { part } = JSON.parse(options.body);
+        log.push("request " + part);
+        return Promise.resolve(new Response(clip, {headers: {"X-Parts": "2"}}));
+      };
+      try {
+        await Voice.narrate({
+          ctx, meter, url: "/test", index: 0, voice: "troy", speed: 1.5,
+          signal: new AbortController().signal, cache: new Map(),
+          mode(value) {
+            if (value === "Speaking" && meter.timeline?.segments.length)
+              log.push("play");
+          }
+        });
+        if (!meter.timeline && meter.current === 0) log.push("done");
+        return log;
+      } finally {
+        window.fetch = original;
+        await ctx.close();
+      }
+    });
+    assert.deepEqual(sequence, ["request 0", "request 1", "play", "play", "done"]);
     const result = await page.evaluate(async () => {
       const meter = { current: 0 },
         ctrl = new AbortController(),

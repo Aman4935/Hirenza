@@ -61,6 +61,7 @@ const assert = require("node:assert/strict");
         width,
         (await page.locator("canvas").count()) ? "WebGL" : "fallback",
       );
+      if (process.env.UI_SNAPSHOTS) await page.screenshot({path: "/tmp/home"+width+".jpg"});
       await click("Create account");
       await page.getByRole("button", { name: "Quick navigation" }).waitFor();
       await page.keyboard.press("Control+k");
@@ -114,6 +115,14 @@ const assert = require("node:assert/strict");
             window.spoken === document.querySelector("section h2")?.innerText,
         );
         if (i === 0) {
+          await page.locator(".portrait[data-state=ready],.portrait[data-state=failed]").first().waitFor();
+          if (await page.locator(".portrait[data-state=ready]").count()) {
+            const framing = page.getByRole("button", {name: "Close-up view"});
+            await framing.click();
+            assert.equal(await framing.getAttribute("aria-pressed"), "true");
+            if (process.env.UI_SNAPSHOTS) await page.screenshot({path: "/tmp/room"+width+".jpg"});
+            await framing.click();
+          }
           await page.waitForFunction(
             () => document.querySelector("video")?.videoWidth > 0,
           );
