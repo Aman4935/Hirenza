@@ -2734,14 +2734,14 @@ section[id^="answer"] {
   height: 1px;
 }
 
-.portal #access {
+.landing dialog#access {
   background: var(--pane);
   border: 1px solid var(--line);
   padding: 6px 8%;
   border-radius: 26px;
   box-shadow: 0 22px 80px #0001;
 }
-.dark .portal #access {
+.dark .landing dialog#access {
   background: linear-gradient(140deg, #131c30, #0c1120);
   box-shadow: 0 16px 72px #0003;
 }
@@ -2790,7 +2790,7 @@ section[id^="answer"] {
   .portal {
     gap: 4%;
   }
-  .portal #access {
+  .landing dialog#access {
     padding: 0 6%;
   }
 }
@@ -2802,9 +2802,7 @@ section[id^="answer"] {
   .portal .broadcast {
     margin-top: 15px;
   }
-  .portal #access {
-    margin-top: 28px;
-  }
+
   .portal .screen {
     height: 395px;
   }
@@ -2898,4 +2896,42 @@ section[id^="answer"] {
   .portrait .onair { left: 8px; }
   .portrait .status, .host .portrait .status { right: 8px; }
   .landing .copy .intro { font-size: 14px; }
+}
+
+
+.landing dialog#access {
+  color: var(--text);
+  width: min(94vw, 508px);
+  max-height: 92dvh;
+  padding: 26px clamp(18px,4vw,42px) 0;
+  margin: auto;
+  overscroll-behavior: contain;
+}
+#access::backdrop { background: #020711bf; backdrop-filter: blur(12px); }
+body:has(#access[open]) { overflow: hidden; }
+#access .dismiss {
+  position: absolute;
+  color: inherit;
+  top: 8px;
+  right: 12px;
+  padding: 8px;
+}
+.portal .cta { display: flex; flex-wrap: wrap; gap: 12px; margin: 26px 0; }
+.portal .cta button { min-height: 48px; border-radius: 14px; }
+.portal .cta button:first-child { background: linear-gradient(120deg,#2469fc,#3651ee); color: white; box-shadow: 0 10px 26px #204fed38; }
+.portal .cta .quiet { border: 1px solid var(--line); color: var(--text); background: #699aff12; }
+.portal .broadcast { isolation: isolate; }
+.portal .broadcast:before { background: radial-gradient(ellipse,#276dff44,transparent 68%); }
+.portal .screen { border-color: #619aff66; box-shadow: 0 20px 70px #02091a44, 0 0 0 6px #719eff0c; }
+@media (min-width:831px) {
+  .portal.spotlight { grid-template-columns: 1fr 1.07fr; gap: 5%; padding: clamp(52px,7vw,112px) 0; }
+  .portal .screen { height: clamp(450px,38vw,550px); }
+  .portal .character { bottom: 21%; }
+}
+@media (max-width:480px) {
+  .portal .cta { gap: 8px; margin: 18px 0; }
+  .portal .cta button { padding: 10px 12px; font-size: 13px; }
+}
+@media (max-width: 440px) {
+  .conference .portrait .host-title { display: none; }
 }

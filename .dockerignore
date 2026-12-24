@@ -15,3 +15,6 @@ public/assets/bundle.js
 
 !prepare-avatar.cjs
 !Interviewer.jsx
+
+!prepare-voice.cjs
+public/assets/neural/

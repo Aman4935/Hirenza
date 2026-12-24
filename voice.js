@@ -104,13 +104,58 @@ export async function narrate({
   }
 }
 
+// One active narrator per tab. Release model memory on cancellation or idle.
+let engine, idle;
+function unload() {
+  clearTimeout(idle);
+  engine?.terminate();
+  engine = null;
+}
+function synthesize(text, signal) {
+  signal.throwIfAborted();
+  clearTimeout(idle);
+  return new Promise((resolve, reject) => {
+    engine ??= new Worker("/assets/narrator.js");
+    const timeout = setTimeout(() => fail(Error("Narration timed out")), 90000);
+    function clear() {
+      clearTimeout(timeout);
+      signal.removeEventListener("abort", abort);
+      engine.onmessage = engine.onerror = null;
+    }
+    function fail(error) {
+      clear();
+      unload();
+      reject(error);
+    }
+    function abort() { fail(abortError()); }
+    signal.addEventListener("abort", abort, {once:true});
+    engine.onerror = () => fail(Error("Local voice unavailable"));
+    engine.onmessage = ({data}) => {
+      if (data.error || !data.length) return fail(Error("No speech"));
+      clear();
+      idle = setTimeout(unload, 120000);
+      resolve(data);
+    };
+    engine.postMessage(text);
+  });
+}
 let stock;
 export async function backup({ prompt, ctx, signal, meter, mode, speed }) {
   await ctx.resume();
   if (ctx.state !== "running") throw Error("Sound blocked");
   if (!stock)
     stock = await (await fetch("/assets/voices.json", { signal })).json();
-  if (!Object.hasOwn(stock, prompt)) throw Error("No matching prompt");
+  if (!Object.hasOwn(stock, prompt)) {
+    // Bound model memory for long prompts, respecting word boundaries.
+    for (const chunk of prompt.replace(/\s+/g, " ").match(/.{1,240}(?:\s|$)|.{1,240}/g) || []) {
+      mode("Preparing voice");
+      const pcm = await synthesize(chunk, signal);
+      const buffer = ctx.createBuffer(1, pcm.length, 22050);
+      buffer.copyToChannel(pcm, 0);
+      await play({ctx, buffer, speed, meter, signal, mode});
+    }
+    return;
+  }
   const bytes = Uint8Array.from(atob(stock[prompt]), (c) => c.charCodeAt(0));
   const buffer = await ctx.decodeAudioData(bytes.buffer);
   await play({ ctx, buffer, speed, meter, signal, mode });

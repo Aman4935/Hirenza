@@ -77,9 +77,27 @@ class Flow(unittest.TestCase):
         self.assertEqual(self.c.post("/api/register", json=self.user).status_code, 200)
 
     def start(self, **options):
+        text = options.setdefault("resume", "Built a Python service with Redis")
+        upload = self.c.post("/api/resume", files={"file": ("cv.txt", text.encode())})
+        if upload.status_code != 200:
+            return upload
+        options["upload_id"] = upload.json()["upload_id"]
         return self.c.post(
             "/api/interviews", json={"role": role, "camera_active": True, **options}
         )
+
+    def test_required_upload(self):
+        path = "/api/interviews"
+        data = dict(role=role, camera_active=True, resume="Built a Python app")
+        self.assertEqual(self.c.post(path,json=data).status_code,422)
+        receipt = self.c.post("/api/resume",files={"file":("cv.txt",b"Built a Python app")}).json()["upload_id"]
+        data["upload_id"] = receipt
+        self.assertEqual(self.c.post(path,json={**data,"resume":" "}).status_code,422)
+        self.assertEqual(self.c.post(path,json=data).status_code,201)
+        self.assertEqual(self.c.post(path,json=data).status_code,422)
+        data["upload_id"] = self.c.post("/api/resume",files={"file":("cv.txt",b"Built a Python app")}).json()["upload_id"]
+        self.c.post("/api/register",json={**self.user,"name":uuid4().hex})
+        self.assertEqual(self.c.post(path,json=data).status_code,422)
 
     def test_auth(self):
         self.assertEqual(
@@ -210,7 +228,7 @@ class Flow(unittest.TestCase):
 
         post.return_value = result({})
         self.assertEqual(self.start(ai=True).status_code, 502)
-        post.return_value = result({"prompt": "Why?", "tip": "Explain."})
+        post.return_value = result({k: {"prompt":"Why?", "tip":"Explain."} for k in ("project","technical","teamwork","coding")})
         url = "/api/interviews/" + self.start(ai=True).json()["id"]
         for i in range(17):
             if i == 16:
@@ -421,7 +439,7 @@ class Flow(unittest.TestCase):
         r = self.c.post(url + "/speech", json={"index": 0})
         self.assertEqual(r.content, b"RIFF-test")
         self.assertEqual(r.headers["x-parts"], "1")
-        self.assertIn("duplicate", post.call_args.kwargs["json"]["input"])
+        self.assertIn("Built a Python service with Redis", post.call_args.kwargs["json"]["input"])
         post.return_value = httpx.Response(200, json={"text": "A set."})
         r = self.c.post(
             url + "/transcript?index=0", files={"file": ("a.wav", b"RIFF0000WAVE")}

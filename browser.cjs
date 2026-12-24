@@ -42,6 +42,7 @@ const assert = require("node:assert/strict");
       const click = (name) =>
         page.getByRole("button", { name }).first().click();
       const name = "test" + Date.now();
+      assert.equal(await page.locator("form").count(), 0);
       await click("Frontend");
       await click("Show coaching tip");
       await page.getByText(/debouncing/).waitFor();
@@ -84,6 +85,7 @@ const assert = require("node:assert/strict");
       await click("Close camera");
       await page.waitForFunction(() => window.preTrack.readyState === "ended");
       await click("Start new interview");
+      assert.ok(await page.getByRole("button", {name:"Start interview"}).isDisabled());
       await page.locator("input[type=file]").setInputFiles({
         name: "resume.txt",
         mimeType: "text/plain",
@@ -185,7 +187,7 @@ const assert = require("node:assert/strict");
       await click("Dashboard");
       if (width === 375) await click("Open navigation");
       await click("Sign out");
-      await click("Already registered");
+      await click("Log in");
       await page.fill("[name=name]", name);
       await page.fill("[name=password]", "temporary_test_42");
       await click("Sign in");

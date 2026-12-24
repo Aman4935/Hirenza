@@ -143,12 +143,13 @@ function App() {
   useEffect(() => {
     if (user) authTo(null);
   }, [user]);
+  const access = useRef(null);
+  useEffect(() => {
+    if (authPage && !user) access.current?.showModal();
+  }, [authPage, user]);
   function start(signup) {
     authTo({ signup });
     setError("");
-    requestAnimationFrame(() =>
-      document.getElementById("access")?.scrollIntoView({ block: "center" }),
-    );
   }
   if (!user)
     return (
@@ -182,9 +183,12 @@ function App() {
           </div>
         </header>
         <main>
-          <div className="portal">
-            <Lobby />
-            <div id="access">
+          <Lobby start={start} paused={!!authPage} />
+          {authPage && (
+            <dialog id="access" ref={access} aria-label="Hirenza account"
+              onCancel={e => { if (busy) e.preventDefault(); }}
+              onClose={() => authTo(null)}>
+              <button className="link dismiss" aria-label="Close" disabled={busy} onClick={() => access.current.close()}><X size={20}/></button>
               {user === undefined ? (
                 <p>Loading Hirenza…</p>
               ) : (
@@ -195,8 +199,8 @@ function App() {
                   clear={() => setError("")}
                 />
               )}
-            </div>
-          </div>
+            </dialog>
+          )}
           <div id="guide">
             <Walkthrough />
           </div>
@@ -220,8 +224,8 @@ function App() {
                   "Each question is worth 20 points. Coding scores use test cases. Choose AI review for relevance and correctness, or guided practice for an answer structure checklist.",
                 ],
                 [
-                  "Can I use my résumé?",
-                  "Upload a PDF, DOCX or text file at setup. Review the extracted text before you start.",
+                  "Do I need a résumé?",
+                  "Yes. Upload a PDF, DOCX or text file for every new interview. Review the extracted text before you start.",
                 ],
               ].map(([q, a]) => (
                 <details key={q}>
@@ -254,7 +258,7 @@ function App() {
     </Workspace>
   );
 }
-function Lobby() {
+function Lobby({start, paused}) {
   const [pick, choose] = useState(0),
     [tip, reveal] = useState(false),
     [mode, setMode] = useState(""),
@@ -262,6 +266,9 @@ function Lobby() {
   const meter = useRef(0),
     job = useRef(),
     context = useRef();
+  useEffect(() => {
+    if (paused) stop();
+  }, [paused]);
   const samples = [
     [
       "Software",
@@ -323,7 +330,7 @@ function Lobby() {
     }
   }
   return (
-    <div className="spotlight">
+    <div className="portal spotlight">
       <div className="copy">
         <small>
           <AudioLines size={17} />
@@ -334,7 +341,11 @@ function Lobby() {
           <br />
           <em>Interview better.</em>
         </h1>
-        <p className="intro">Practise with a 3D interviewer and get feedback on each answer.</p>
+        <p className="intro">Meet Saimaira, your AI interviewer. Practise out loud and get feedback on every answer.</p>
+        <div className="cta">
+          <button onClick={() => start(true)}>Start practising <ArrowRight size={18}/></button>
+          <button className="quiet" onClick={play}>{mode ? <Square size={15}/> : <Play size={16}/>}{mode ? "Stop sample" : "Play demo"}</button>
+        </div>
         <div className="facts">
           <span>
             <Timer />
@@ -1077,7 +1088,7 @@ function Dashboard({
     [role, setRole] = useState(user.roles[0]);
   const [resume, setResume] = useState(""),
     [uploadNote, setUploadNote] = useState(""),
-    [paste, setPaste] = useState(false),
+    [uploadId, setUploadId] = useState(""),
     [ai, setAI] = useState(false);
   const done = user.history.filter((h) => h.report);
   const scored = done.filter((h) => h.report.points != null && !h.drill);
@@ -1247,7 +1258,13 @@ function Dashboard({
               level = e.target.level.value,
               focus = e.target.focusTopic.value;
             localStorage.hirNarrate = e.target.narrate.checked ? "yes" : "no";
-            run(() => enter("interviews", { role, ai, resume, level, focus }));
+            if (!uploadId || !resume.trim()) return;
+            run(async () => {
+              await enter("interviews", {role, ai, resume, upload_id: uploadId, level, focus});
+              setUploadId("");
+              setResume("");
+              setUploadNote("");
+            });
           }}
         >
           <small>45 MINUTES · 15 TECHNICAL + 2 CODING</small>
@@ -1289,9 +1306,10 @@ function Dashboard({
             Read every question aloud{" "}
             {user.voice ? "via Groq (shares prompts)" : ""}
           </label>
+          <p>Local neural speech for custom questions may download about 90 MB on first use.</p>
           <div className="resume-box">
             <label>
-              Upload resume <span>· optional</span>
+              Upload resume <span>· required</span>
               <input
                 type="file"
                 disabled={busy}
@@ -1302,13 +1320,14 @@ function Dashboard({
                   e.target.value = "";
                   setResume("");
                   setUploadNote("");
-                  setPaste(true);
+                  setUploadId("");
                   run(async () => {
                     if (file.size > 2000000)
                       throw Error("Choose a file up to 2 MB.");
                     const data = new FormData();
                     data.append("file", file);
                     const result = await api("resume", data);
+                    setUploadId(result.upload_id);
                     setResume(result.text);
                     setUploadNote(
                       file.name +
@@ -1321,7 +1340,7 @@ function Dashboard({
               />
             </label>
             <p>PDF, DOCX or TXT · 2 MB · First 4 PDF pages</p>
-            {paste ? (
+            {uploadId && (
               <>
                 <div role="status">{uploadNote}</div>
                 <textarea
@@ -1330,7 +1349,7 @@ function Dashboard({
                   disabled={busy}
                   maxLength={6000}
                   onChange={(e) => setResume(e.target.value)}
-                  placeholder="Paste relevant projects, skills and experience."
+                  required placeholder="Review your extracted experience."
                 />
                 <div className="row">
                   <span>{resume.length} / 6000</span>
@@ -1341,7 +1360,7 @@ function Dashboard({
                     onClick={() => {
                       setResume("");
                       setUploadNote("");
-                      setPaste(false);
+                      setUploadId("");
                     }}
                   >
                     Remove
@@ -1352,14 +1371,6 @@ function Dashboard({
                   your resume and are saved with your answers.
                 </p>
               </>
-            ) : (
-              <button
-                className="quiet"
-                type="button"
-                onClick={() => setPaste(true)}
-              >
-                Paste experience
-              </button>
             )}
             {resume.trim() && (
               <strong>
@@ -1382,7 +1393,7 @@ function Dashboard({
               : "Guided practice scores answer structure with a checklist. Enable AI coaching for a review of correctness and relevance."}{" "}
             Submitted answers are saved in your account.
           </p>
-          <button disabled={busy}>Start interview →</button>
+          <button disabled={busy || !uploadId || !resume.trim()}>Start interview →</button>
         </form>
         <section className="brief">
           <span className="tint">
@@ -1894,6 +1905,9 @@ function InterviewTurn({
         setNotice("Cloud speech unavailable. Trying built-in narration.");
       }
     }
+    setNotice(blockedVoice.current
+      ? "Groq requires Orpheus model approval. Using local neural speech."
+      : "Preparing local narration. The first custom question may download about 90 MB.");
     try {
       await backup({
         prompt: q.prompt,
@@ -1904,7 +1918,7 @@ function InterviewTurn({
         speed,
       });
       if (!signal.aborted) {
-        setNotice("Using built-in neural narration.");
+        setNotice(blockedVoice.current ? "Orpheus approval pending. Using local neural narration." : "Using built-in neural narration.");
         afterSpeech();
       }
     } catch {
@@ -2148,7 +2162,7 @@ function InterviewTurn({
         <div hidden={!connected}>
           <div className="voice-options">
             <label>
-              Interviewer voice
+              Saimaira’s voice
               <select
                 value={speaker}
                 disabled={!!mode || busy || hands}

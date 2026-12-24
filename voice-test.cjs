@@ -82,12 +82,15 @@ fs.writeFileSync(audio, wav);
     }
     await p.goto(origin);
     const click = (name) => p.getByRole("button", { name }).first().click();
+    await click("Get started");
     const user = { name: "voice" + Date.now(), password: "test-only-password" };
     for (const [k, v] of Object.entries(user))
       await p.fill("[name=" + k + "]", v);
     await p.fill("[name=confirm]", user.password);
     await click("Create account");
     await click("Start new interview");
+    await p.locator("input[type=file]").setInputFiles({name:"qa.txt",mimeType:"text/plain",buffer:Buffer.from("Built a booking service using Python.")});
+    await p.getByText(/Text extracted/).waitFor();
     await p.uncheck("[name=narrate]");
     await click("Start interview");
     await click("Start hands-free");

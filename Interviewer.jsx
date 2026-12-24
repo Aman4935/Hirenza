@@ -110,7 +110,7 @@ export default function Interviewer({ meter, mode, speaker }) {
         </div>
       )}
       <span className="onair">
-        <i /> {actor === "male" ? "Troy" : speaker === "hannah" ? "Hannah" : "Hira"} · AI interviewer
+        <i /> Saimaira<span className="host-title"> · AI interviewer</span>
       </span>
       {speaker && status === "ready" && (
         <button type="button" className="quiet framing" aria-label="Close-up view"

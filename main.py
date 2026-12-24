@@ -56,6 +56,14 @@ tokens = Table(
     Column("owner", String),
     Column("expires", Integer),
 )
+uploads = Table(
+    "resume_uploads",
+    meta,
+    Column("id", String, primary_key=True),
+    Column("owner", String, index=True),
+    Column("login", String),
+    Column("expires", Integer, index=True),
+)
 sessions = Table(
     "interviews",
     meta,
@@ -228,7 +236,7 @@ def logout(request: Request, response: Response):
 
 
 @app.post("/api/resume")
-def resume(file: UploadFile = File(), name=Depends(account)):
+def resume(request: Request, file: UploadFile = File(), name=Depends(account)):
     raw = file.file.read(2_000_001)
     if len(raw) > 2_000_000:
         raise HTTPException(413, "Choose a resume up to 2 MB.")
@@ -257,11 +265,20 @@ def resume(file: UploadFile = File(), name=Depends(account)):
         text = text.strip()
         if not text or "\0" in text:
             raise ValueError()
-        return {"text": text[:6000], "truncated": truncated or len(text) > 6000}
     except Exception:
         raise HTTPException(
-            422, "No readable text. Paste your experience or upload a text-based file."
+            422, "No readable text. Upload a text-based file."
         ) from None
+
+
+    # Only store a short-lived receipt. Candidates can redact the extracted text.
+    receipt = uuid4().hex
+    with db.begin() as c:
+        c.execute(uploads.delete().where(uploads.c.expires <= time.time()))
+        c.execute(uploads.insert().values(
+            id=receipt, owner=name, login=digest(request), expires=int(time.time())+3600
+        ))
+    return {"text": text[:6000], "truncated": truncated or len(text) > 6000, "upload_id": receipt}
 
 
 class Setup(BaseModel):
@@ -270,7 +287,8 @@ class Setup(BaseModel):
     focus: str = Field(default="", max_length=180)
     role: str
     ai: bool = False
-    resume: str = Field(default="", max_length=6000)
+    resume: str = Field(min_length=1, max_length=6000)
+    upload_id: str = Field(pattern=r"^[a-f0-9]{32}$")
 
 
 class Answer(BaseModel):
@@ -323,7 +341,13 @@ def dashboard(name=Depends(account)):
 
 
 @app.post("/api/interviews", status_code=201)
-def start(body: Setup, name=Depends(account)):
+def start(body: Setup, request: Request, name=Depends(account)):
+    if not body.resume.strip():
+        raise HTTPException(422, "Review your uploaded resume before starting.")
+    receipt = (uploads.c.id == body.upload_id) & (uploads.c.owner == name) & (uploads.c.login == digest(request))
+    with db.connect() as c:
+        if not c.scalar(select(uploads.c.id).where(receipt, uploads.c.expires > time.time())):
+            raise HTTPException(422, "Upload your resume again to start a new interview.")
     if body.role not in coach.BANK:
         raise HTTPException(422, "Unknown role.")
     data = dict(
@@ -338,7 +362,7 @@ def start(body: Setup, name=Depends(account)):
         answers=[],
         report=None,
     )
-    return save_new(data, name, 2700)
+    return save_new(data, name, 2700, receipt)
 
 
 class Drill(BaseModel):
@@ -377,10 +401,12 @@ def practice(sid: str, body: Drill, name=Depends(account)):
     return save_new(data, name, sum(450 if q.get("code") else 120 for q in questions))
 
 
-def save_new(data, name, duration):
+def save_new(data, name, duration, receipt=None):
     data["total"] = len(data["questions"])
     data["deadline"] = time.time() + duration
     with db.begin() as c:
+        if receipt is not None and not c.execute(uploads.delete().where(receipt)).rowcount:
+            raise HTTPException(409, "This upload was already used. Upload again.")
         c.execute(
             sessions.insert().values(id=data["id"], owner=name, version=0, data=data)
         )
@@ -596,7 +622,7 @@ def manage(
         if body.action == "change":
             reset_password(c, name, body.replacement)
         else:
-            for table in (tokens, recovery, sessions, failed_logins):
+            for table in (tokens, recovery, sessions, failed_logins, uploads):
                 c.execute(table.delete().where(table.c.owner == name))
             c.execute(users.delete().where(users.c.name == name))
     response.delete_cookie("hirenza")

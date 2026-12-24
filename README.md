@@ -1,6 +1,6 @@
 # Hirenza
 
-Hirenza is a self-hosted interview practice studio built with React, Three.js, FastAPI and SQLAlchemy. The public demo and interview room feature a 3D interviewer. Try a sample question with audio before signing up. In the room, your camera appears as a local preview. Choose Hannah or Troy when Groq speech is configured. The dashboard retains the floating guide.
+Hirenza is a self-hosted interview practice studio built with React, Three.js, FastAPI and SQLAlchemy. The public demo and interview room feature Saimaira, the 3D AI interviewer. Try a sample question with audio before signing up. In the room, your camera appears as a local preview. Choose Hannah or Troy when Groq speech is configured. The dashboard retains the floating guide.
 
 ## Avatar and speech
 
@@ -21,7 +21,7 @@ Create an account, choose Start new interview, select Software Engineer, Machine
 | Mode | Behavior |
 | --- | --- |
 | Guided | No AI key needed. Uses resume excerpts in prepared questions, a fixed follow-up and a structure checklist. Each detected marker earns 5 points. The checklist cannot judge accuracy. |
-| AI | Opt in per interview. With a resume, AI generates project, technical and debugging questions. Without one, only the opener and follow-up are generated. AI reviews submitted answers and suggests a drill. |
+| AI | Opt in per interview. AI uses your uploaded resume to generate project, technical and debugging questions and an adaptive follow-up. AI reviews submitted answers and suggests a drill. |
 
 New reports show feedback and a next step for each answer. Each question earns up to 20 points. The raw score out of 340 is scaled to 100. If AI grading fails, results explicitly identify the guided checklist fallback. The rating out of five equals total points divided by 20. AI awards up to 10 for correctness and relevance, 5 for clarity and 5 for supporting evidence or tests.
 
@@ -69,12 +69,12 @@ Open http://127.0.0.1:8000. Use docker compose down to stop. The records volume 
 2. Put the database connection string in the web service's secret settings as DATABASE_URL. Use the SQLAlchemy driver prefix postgresql+psycopg:// in place of postgres:// or postgresql:// and preserve the rest, including required TLS options. Use a persistent database. Container-local SQLite may disappear after a restart.
 3. Set SECURE_COOKIE=1 for HTTPS and INVITE_CODE to a long private signup code. An empty code permits open registration. Use a private preview first. Set the health path to /health.
 4. For AI, supply AI_API_KEY as a server secret. AI_URL must be a trusted OpenAI-compatible chat completions endpoint supporting JSON objects. AI_MODEL defaults to gpt-4o-mini. A guided session needs none of these. Native Python reads process environment variables. Compose reads .env. Never put secrets into JSX or Git.
-5. Deploy and check /health for {"status":"ok"}. Register, start guided practice, submit one answer, refresh, resume, complete and sign back in to verify report persistence. Test the AI option separately with non-sensitive examples before inviting others.
+5. Deploy and check /health for {"status":"ok"}. Register, upload a sample resume, start guided practice, submit one answer, refresh, resume, complete and sign back in to verify report persistence. Test the AI option separately with non-sensitive examples before inviting others.
 
 ## Data and operational limits
 
 - Passwords use salted scrypt. Login cookies expire in seven days. Interviews are account-scoped. Delete a session from the dashboard. Unsaved drafts disappear on navigation.
-- Upload a text PDF (first four pages), DOCX or UTF-8 TXT up to 2 MB. Review and edit up to 6,000 extracted characters or paste text directly. No OCR. Original files are not retained by the app. Prompts may quote resume text. AI mode sends resume text and answers to the configured provider. Remove sensitive details first.
+- Each new full interview requires a fresh resume upload. Continuing an existing interview and retrying questions reuse the saved questions. Upload a text PDF (first four pages), DOCX or UTF-8 TXT up to 2 MB. Review and edit up to 6,000 extracted characters before starting. An upload receipt is valid for one hour in the same signed-in session and is consumed on successful start. No OCR. Original files are not retained by the app. Prompts may quote resume text. AI mode sends resume text and answers to the configured provider. Remove sensitive details first.
 - Before public access, configure request size limits at ingress, rate limits for signup, login, uploads and AI calls, provider spending caps, database backups and retention. Restrict uploads to trusted users until PDF parsing is isolated. This version has no email-based reset, email verification or automated database migrations.
 - If the provider fails, retry the same answer. A failed AI request does not advance the session. A guided interview remains available separately.
 
@@ -107,7 +107,7 @@ Browser tests simulate speech events, including a transcript arriving after Stop
 
 - Choose Junior, Mid-level or Senior and optionally describe the skills you want to practice. The level changes the debugging prompt and the job focus informs role-specific questions.
 - Auto-read uses the selected voice. With Groq configured it sends the current question to Groq unless Device voice is selected. Choose 0.8× to 1.5× speed or replay manually if autoplay is restricted. Speech services and available voices depend on the browser and device. Dictation waits for the final transcript after Stop. Review text before submitting.
-- Hira, the animated 3D interviewer, reacts to speech and listening states. The mandatory camera check runs in the browser. Loss of live video locks the room and interrupts speech until reconnected. The timer keeps running. Leaving the room stops the camera. The API relies on client confirmation of camera state, so this is a practice feature, not verified proctoring. No recording, facial recognition or expression scoring.
+- Saimaira, the animated 3D interviewer, reacts to speech and listening states. The mandatory camera check runs in the browser. Loss of live video locks the room and interrupts speech until reconnected. The timer keeps running. Leaving the room stops the camera. The API relies on client confirmation of camera state, so this is a practice feature, not verified proctoring. No recording, facial recognition or expression scoring.
 - The dashboard tracks completed sessions, reviewed answers and recent AI score averages. Export reports as JSON or print to PDF. Downloads contain submitted answers and may include resume details.
 - Under Account security, generate a recovery code **before** losing your password. Save it privately. Only the latest code works and it is consumed on reset. Password changes and resets revoke all sessions and invalidate old recovery codes. Account deletion removes stored sessions, interviews and recovery codes. There is no email recovery.
 
@@ -117,6 +117,7 @@ Set GROQ_API_KEY on the server. A Groq key in AI_API_KEY also works. Enable the 
 
 - Select Hannah or Troy and choose Start hands-free. Allow microphone access on HTTPS or localhost. Use headphones. Each question is narrated, then the microphone opens. After 2.3 seconds of silence, Hirenza sends the recording to Groq Whisper. The transcript has a five-second review countdown. Typing, pressing Escape or choosing Keep editing cancels automatic submission. Hands-free pauses for coding. The CodeMirror editor includes highlighting, indentation and language modes for Python, JavaScript, Java and C++. Use Escape then Tab to leave the editor.
 - Manual Dictate transcribes without submitting. No speech for twelve seconds cancels recording. Recordings stop at two minutes or the upload size limit. The app does not save audio in the database. Groq processes the audio. Submitted transcripts persist with the interview.
-- Hira's mouth and meter use decoded audio amplitude, not phoneme recognition. Device speech uses word boundaries where available. Reduced motion keeps the 3D scene still.
-- If cloud narration is unavailable, standard prompts have prerecorded neural audio generated with Piper en_US-ljspeech-medium (public-domain LJ Speech dataset). Custom prompts fall back to browser speech when available. Built-in neural covers all 17 questions in each standard guided interview without a custom focus or résumé. It uses device speech for unmatched prompts. For browser-only playback choose Device voice. Disable automatic read-aloud before starting to keep guided prompts off cloud speech services.
+- Saimaira’s lip movements follow mouth shapes detected from decoded audio and synchronized with the audio playback clock. Device speech uses word boundaries where available. Reduced motion keeps the 3D scene still.
+- If cloud narration is unavailable, standard prompts have prerecorded neural audio generated with Piper en_US-ljspeech-medium (public-domain LJ Speech dataset). Custom questions run locally using Piper en_US-ljspeech-medium through ONNX Runtime Web. The first custom question can download approximately 90 MB of static model and runtime files. Text stays in the browser for local synthesis. If that fails, device speech uses approximate mouth movements. Select Device voice to avoid this model download. Disable auto-read to avoid automatic speech requests.
+- The frontend build downloads the [LJ Speech model](https://huggingface.co/rhasspy/piper-voices/tree/main/en/en_US/ljspeech/medium) from Hugging Face and verifies its SHA-256 before serving it. Run npm run build before local use. Generated files live in public/assets/neural. Run node sync-test.cjs with Chromium to check the viseme timeline.
 - Test locally with a disposable server and GROQ_API_KEY=gsk_dummy, then run node voice-test.cjs. This test mocks cloud responses, uses a generated tone and silence, and checks fallback playback, the audio meter, automatic advancement and microphone release. Run browser.cjs separately without provider keys.
