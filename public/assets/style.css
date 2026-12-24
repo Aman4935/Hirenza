@@ -2935,3 +2935,16 @@ body:has(#access[open]) { overflow: hidden; }
 @media (max-width: 440px) {
   .conference .portrait .host-title { display: none; }
 }
+.focused .studio .welcome-line {
+  align-items: center;
+  gap: 8px;
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 600;
+}
+.focused .studio .welcome-reply {
+  color: var(--accent);
+  margin: 14px 0;
+  font-weight: 500;
+  line-height: 1.5;
+}

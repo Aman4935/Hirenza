@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import os
+import re
 import secrets
 import time
 import zipfile
@@ -296,14 +297,41 @@ class Answer(BaseModel):
     runner_consent: bool = False
     skip: bool = False
     camera_active: Literal[True]
-    index: int = Field(ge=0)
+    index: int = Field(ge=-1)
     answer: str = Field(min_length=1, max_length=12000)
+
+
+GREETING = "Hello, I’m Saimaira, your AI interviewer. It’s great to meet you! Could you introduce yourself and tell me about a project you’re proud of?"
+
+
+def turn_index(data):
+    # The introduction is a separate turn, outside the scored question array.
+    return -1 if data.get("introduction") else len(data["answers"])
+
+
+def acknowledgement(answer):
+    # Don't repeat names, contact information or free-form input in narration.
+    topics = ("Python", "JavaScript", "React", "Java", "SQL", "PostgreSQL",
+              "machine learning", "data science", "web development", "FastAPI")
+    for topic in topics:
+        if re.search(r"\b" + re.escape(topic) + r"\b", answer, re.I):
+            return f"Thanks for sharing that. You mentioned {topic}. Let’s explore your work in more detail."
+    return "Thanks for introducing yourself! Let’s talk about your experience."
+
+
+def spoken_prompt(data, index):
+    if index == -1:
+        return data["introduction"]
+    prompt = data["questions"][index]["prompt"]
+    if index == 0 and data.get("welcome"):
+        return data["welcome"] + " " + prompt
+    return prompt
 
 
 def view(data):
     if data["report"] is not None:
         return data
-    i = len(data["answers"])
+    i = turn_index(data)
     return {
         **data,
         "total": data.get("total", 5),
@@ -356,6 +384,7 @@ def start(body: Setup, request: Request, name=Depends(account)):
         role=body.role,
         ai=body.ai,
         level=body.level,
+        introduction=GREETING,
         questions=coach.plan(
             body.role, body.resume.strip(), body.ai, body.level, body.focus.strip()
         ),
@@ -408,7 +437,7 @@ def save_new(data, name, duration, receipt=None):
         if receipt is not None and not c.execute(uploads.delete().where(receipt)).rowcount:
             raise HTTPException(409, "This upload was already used. Upload again.")
         c.execute(
-            sessions.insert().values(id=data["id"], owner=name, version=0, data=data)
+            sessions.insert().values(id=data["id"], owner=name, version=turn_index(data), data=data)
         )
     return view(data)
 
@@ -436,7 +465,7 @@ def expire(sid: str, name=Depends(account)):
     data = load(sid, name)
     if data["report"] or not expired(data):
         return view(data)
-    return conclude(data, name, len(data["answers"]), True)
+    return conclude(data, name, turn_index(data), True)
 
 
 @app.delete("/api/interviews/{sid}", status_code=204)
@@ -457,7 +486,7 @@ def evaluate(sid, name, body, final):
         )
         if not data:
             raise HTTPException(404, "Interview not found.")
-        if data["report"] or expired(data) or body.index != len(data["answers"]):
+        if body.index < 0 or data["report"] or expired(data) or body.index != turn_index(data):
             raise HTTPException(409, "Reopen the current question.")
         task = data["questions"][body.index].get("task")
         if not task:
@@ -487,13 +516,17 @@ def run_code(sid: str, body: Answer, name=Depends(account)):
 @app.post("/api/interviews/{sid}/answers")
 def submit(sid: str, body: Answer, name=Depends(account)):
     data = load(sid, name)
-    i = len(data["answers"])
+    i = turn_index(data)
     if data["report"] or body.index != i:
         raise HTTPException(409, "Session changed. Reopen it from the dashboard.")
     if expired(data):
         return conclude(data, name, i, True)
     if not body.answer.strip():
         raise HTTPException(422, "Enter an answer.")
+    if i == -1:
+        data.pop("introduction")
+        data["welcome"] = acknowledgement(body.answer)
+        return conclude(data, name, i, False)
     if data["questions"][i].get("task"):
         result = (
             dict(skipped=True, points=0, passed=0, total=5, cases=[], error="")
@@ -521,6 +554,8 @@ def submit(sid: str, body: Answer, name=Depends(account)):
 def conclude(data, name, i, timed_out):
     sid = data["id"]
     if timed_out or len(data["answers"]) == len(data["questions"]):
+        data.pop("introduction", None)
+        data.pop("welcome", None)
         data["timed_out"] = timed_out
         try:
             data["report"] = coach.assess(data)
@@ -630,7 +665,7 @@ def manage(
 
 
 class Narration(BaseModel):
-    index: int = Field(ge=0, le=16)
+    index: int = Field(ge=-1, le=16)
     part: int = Field(default=0, ge=0, le=30)
     voice: Literal["hannah", "troy"] = "hannah"
 
@@ -642,7 +677,7 @@ def active_question(sid, name, index, kind):
         )
         if not data:
             raise HTTPException(404, "Interview not found.")
-        if data["report"] or expired(data) or len(data["answers"]) != index:
+        if data["report"] or expired(data) or turn_index(data) != index:
             raise HTTPException(409, "Reopen the current question.")
         # Count retries atomically using the current session version.
         counter = f"{kind}_{index}"
@@ -658,7 +693,7 @@ def active_question(sid, name, index, kind):
         )
         if row.rowcount != 1:
             raise HTTPException(409, "Question already answered.")
-    return data["questions"][index]["prompt"]
+    return spoken_prompt(data, index)
 
 
 @app.post("/api/interviews/{sid}/speech")

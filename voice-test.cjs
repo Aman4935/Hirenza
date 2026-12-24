@@ -111,7 +111,7 @@ fs.writeFileSync(audio, wav);
         document.querySelector(".status")?.textContent.includes("Sending"),
       );
       console.log("review:", await p.locator("textarea").inputValue());
-      await p.getByText(/2 \/ 17/).waitFor();
+      await p.getByText(/1 \/ 17/).waitFor();
       await p.waitForFunction(() =>
         document.querySelector(".status")?.textContent.includes("Listening"),
       );

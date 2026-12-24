@@ -110,11 +110,16 @@ const assert = require("node:assert/strict");
       });
       await click("Start interview");
       await page.getByText(/Time left/).waitFor();
+      await page.getByText(/Hello, I’m Saimaira/).waitFor();
+      await page.waitForFunction(() => window.spoken?.includes("introduce yourself"));
+      await page.fill("textarea", "I built a Redis cache for my Python project.");
+      await click("Send introduction");
+      await page.getByText(/You mentioned Python/).waitFor();
       for (let i = 0; i < 17; i++) {
         await page.getByText(new RegExp(i + 1 + " / 17")).waitFor();
         await page.waitForFunction(
           () =>
-            window.spoken === document.querySelector("section h2")?.innerText,
+            window.spoken?.endsWith(document.querySelector("section h2")?.innerText),
         );
         if (i === 0) {
           await page.locator(".portrait[data-state=ready],.portrait[data-state=failed]").first().waitFor();
@@ -146,7 +151,7 @@ const assert = require("node:assert/strict");
           await click("Read aloud");
           assert.equal(
             await page.evaluate(() => window.spoken),
-            await page.locator("h2").innerText(),
+            (await page.locator(".welcome-reply").innerText()) + " " + (await page.locator("h2").innerText()),
           );
           await click("Dictate");
           await click("Stop audio");

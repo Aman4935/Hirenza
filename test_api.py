@@ -28,6 +28,8 @@ class Flow(unittest.TestCase):
                 encoding="utf8"
             )
         )
+        from main import GREETING
+        self.assertIn(GREETING, clips)
         for role in coach.BANK:
             for level in ("Junior", "Mid-level", "Senior"):
                 for question in coach.plan(role, "", False, level):
@@ -76,15 +78,47 @@ class Flow(unittest.TestCase):
         self.user = {"name": uuid4().hex, "password": uuid4().hex}
         self.assertEqual(self.c.post("/api/register", json=self.user).status_code, 200)
 
-    def start(self, **options):
+    def start(self, opening=False, **options):
         text = options.setdefault("resume", "Built a Python service with Redis")
         upload = self.c.post("/api/resume", files={"file": ("cv.txt", text.encode())})
         if upload.status_code != 200:
             return upload
         options["upload_id"] = upload.json()["upload_id"]
-        return self.c.post(
+        result = self.c.post(
             "/api/interviews", json={"role": role, "camera_active": True, **options}
         )
+        if opening or result.status_code != 201:
+            return result
+        return self.c.post("/api/interviews/"+result.json()["id"]+"/answers",
+                           json={"camera_active": True, "index": -1, "answer":"I enjoy building apps."})
+
+    def test_unscored_introduction(self):
+        data = self.start(opening=True).json()
+        path = "/api/interviews/" + data["id"]
+        self.assertIn("Saimaira", data["introduction"])
+        self.assertEqual(data["questions"], [])
+        self.assertEqual(self.c.get(path).json()["introduction"], data["introduction"])
+        body = dict(camera_active=True, index=-1, answer="I built a Python project. My name is SampleName.")
+        for index, answer, status in [(0,"skip",409),(-1," ",422)]:
+            self.assertEqual(self.c.post(path+"/answers",json={**body,"index":index,"answer":answer}).status_code,status)
+        response = self.c.post(path+"/answers",json=body).json()
+        self.assertNotIn("introduction", response)
+        self.assertNotIn("SampleName", str(response))
+        self.assertIn("Python", response["welcome"])
+        self.assertEqual(response["answers"], [])
+        self.assertEqual(response["total"],17)
+        self.assertEqual(len(response["questions"]),1)
+        self.assertEqual(self.c.post(path+"/answers",json=body).status_code,409)
+        self.assertNotIn("introduction",self.c.get(path).json())
+
+    def test_expire_during_welcome(self):
+        data = self.start(opening=True).json()
+        with patch("main.expired",return_value=True):
+            result = self.c.post("/api/interviews/"+data["id"]+"/expire", json={}).json()
+        self.assertEqual(result["report"]["points"],0)
+        self.assertEqual(len(result["report"]["reviews"]),17)
+        self.assertNotIn("introduction",result)
+
 
     def test_required_upload(self):
         path = "/api/interviews"
@@ -438,8 +472,13 @@ class Flow(unittest.TestCase):
         post.return_value = httpx.Response(200, content=b"RIFF-test")
         r = self.c.post(url + "/speech", json={"index": 0})
         self.assertEqual(r.content, b"RIFF-test")
-        self.assertEqual(r.headers["x-parts"], "1")
-        self.assertIn("Built a Python service with Redis", post.call_args.kwargs["json"]["input"])
+        parts = [post.call_args.kwargs["json"]["input"]]
+        for part in range(1, int(r.headers["x-parts"])):
+            self.c.post(url + "/speech", json={"index": 0, "part": part}).raise_for_status()
+            parts.append(post.call_args.kwargs["json"]["input"])
+        speech_text = " ".join(parts)
+        self.assertTrue(speech_text.startswith("Thanks for introducing yourself"))
+        self.assertIn("Built a Python service with Redis", speech_text)
         post.return_value = httpx.Response(200, json={"text": "A set."})
         r = self.c.post(
             url + "/transcript?index=0", files={"file": ("a.wav", b"RIFF0000WAVE")}

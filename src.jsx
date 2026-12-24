@@ -120,7 +120,7 @@ function App() {
   }
   useEffect(() => {
     window.scrollTo(0, 0);
-  }, [user?.name, page, session?.id, session?.report, session?.answers.length]);
+  }, [user?.name, page, session?.id, session?.report, session?.introduction, session?.answers.length]);
   useEffect(() => {
     if (!user) setPage(0);
   }, [user]);
@@ -1267,7 +1267,7 @@ function Dashboard({
             });
           }}
         >
-          <small>45 MINUTES · 15 TECHNICAL + 2 CODING</small>
+          <small>45 MINUTES · INTRODUCTION + 17 SCORED QUESTIONS</small>
           <h2>Set up an interview</h2>
           <label>
             Target role
@@ -1303,7 +1303,7 @@ function Dashboard({
               type="checkbox"
               defaultChecked={localStorage.hirNarrate !== "no"}
             />{" "}
-            Read every question aloud{" "}
+            Read the welcome and questions aloud{" "}
             {user.voice ? "via Groq (shares prompts)" : ""}
           </label>
           <p>Local neural speech for custom questions may download about 90 MB on first use.</p>
@@ -1402,6 +1402,7 @@ function Dashboard({
           <h2>Interview format</h2>
           {[
             ["Time limit", "45 minutes"],
+            ["Introduction", "Unscored"],
             ["Technical", "15 questions"],
             ["Coding", "2 challenges"],
             ["Feedback", "Score out of 100"],
@@ -1722,6 +1723,11 @@ function Interview(props) {
           </strong>
         )}
       </div>
+      {s.introduction ? (
+        <div className="rundown welcome-line">
+          <AudioLines size={17}/> Welcome · Unscored introduction
+        </div>
+      ) : (
       <div className="rundown">
         <div className="steps" aria-label="Question progress">
           {Array.from({ length: s.total }, (_, i) => (
@@ -1740,6 +1746,7 @@ function Interview(props) {
           ))}
         </div>
       </div>
+      )}
       <InterviewTurn {...props} {...{ auto, speed, connected, canSubmit }}>
         <div className={connected ? "camera inset" : "camera reconnect"}>
           <video
@@ -1790,8 +1797,11 @@ function InterviewTurn({
   const playback = useRef(null),
     timer = useRef(null),
     recognition = useRef(null),
-    index = s.answers.length,
-    q = s.questions[index];
+    intro = !!s.introduction,
+    index = intro ? -1 : s.answers.length,
+    q = intro ? { prompt: s.introduction } : s.questions[index],
+    welcome = index === 0 ? s.welcome : "",
+    spoken = welcome ? welcome + " " + q.prompt : q.prompt;
   const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
   const blockedVoice = useRef(false);
   const [speaker, setSpeaker] = useState(() =>
@@ -1905,12 +1915,12 @@ function InterviewTurn({
         setNotice("Cloud speech unavailable. Trying built-in narration.");
       }
     }
-    setNotice(blockedVoice.current
+    setNotice(intro ? "Saimaira is welcoming you." : blockedVoice.current
       ? "Groq requires Orpheus model approval. Using local neural speech."
       : "Preparing local narration. The first custom question may download about 90 MB.");
     try {
       await backup({
-        prompt: q.prompt,
+        prompt: spoken,
         ctx: contextForVoice(),
         signal,
         meter,
@@ -2036,7 +2046,7 @@ function InterviewTurn({
       setHint("Speech playback unavailable. Read the prompt on screen.");
       return;
     }
-    const voice = new SpeechSynthesisUtterance(q.prompt);
+    const voice = new SpeechSynthesisUtterance(spoken);
     playback.current = voice;
     voice.rate = speed;
     const voices = window.speechSynthesis.getVoices();
@@ -2050,7 +2060,7 @@ function InterviewTurn({
     // Device speech does not expose PCM. Approximate the visible consonants
     // from word boundaries and return to neutral at the end of each word.
     voice.onboundary = (e) => {
-      const word = q.prompt.slice(e.charIndex).split(/\s/)[0];
+      const word = spoken.slice(e.charIndex).split(/\s/)[0];
       meter.word = { text: word.toLowerCase(), at: performance.now(), speed };
 
       meter.current = 0.85;
@@ -2256,6 +2266,10 @@ function InterviewTurn({
         </div>
       </div>
       <section hidden={!connected} key={index}>
+        {intro ? (
+          <small>Getting to know you · {s.role}</small>
+        ) : (
+        <>
         <small>
           {s.level} · {s.role} · {index + 1} / {s.total} ·{" "}
           {q.code ? "Coding" : "Technical"}
@@ -2265,13 +2279,17 @@ function InterviewTurn({
           value={index + 1}
           max={s.total}
         />
+        </>
+        )}
         {s.baseline && (
           <aside>
             <strong>Last score · {s.baseline[index].points}/20</strong>
             <div>{s.baseline[index].tip}</div>
           </aside>
         )}
+        {welcome && <p className="welcome-reply">{welcome}</p>}
         <h2>{q.prompt}</h2>
+        {intro && <p>Aim for 30–60 seconds. Share your background, what you built and your role in it.</p>}
         {s.results?.[index - 1] && (
           <aside>
             Previous task · {s.results[index - 1].passed}/5 tests passed ·{" "}
@@ -2303,7 +2321,7 @@ function InterviewTurn({
                   if (hands || job.current) pause();
                   setText(e.target.value);
                 }}
-                placeholder="Your answer…"
+                placeholder={intro ? "Hi Saimaira, I’m…" : "Your answer…"}
               />
             )}
             <p>
@@ -2311,7 +2329,7 @@ function InterviewTurn({
                 ? text.length + " / 12000 characters"
                 : (text.trim() ? text.trim().split(/\s+/).length : 0) +
                   " words"}{" "}
-              · Only submitted answers are saved.
+              · {intro ? "Your introduction is unscored and won’t be saved in the report." : "Only submitted answers are saved."}
             </p>
             <button
               disabled={
@@ -2327,7 +2345,7 @@ function InterviewTurn({
               }
               onClick={() => submit(text)}
             >
-              {index + 1 === s.total ? "Finish & review" : "Submit answer"} →
+              {intro ? "Send introduction" : index + 1 === s.total ? "Finish & review" : "Submit answer"} →
             </button>
           </>
         )}

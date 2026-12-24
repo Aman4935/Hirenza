@@ -16,7 +16,7 @@ Overview shows recent interviews and a weekly goal saved in this browser. Use My
 
 ## First interview
 
-Create an account, choose Start new interview, select Software Engineer, Machine Learning Engineer or Frontend Developer, and optionally paste experience or import a text PDF. Check the extracted text before starting. Allow camera access to start a 45-minute interview. Plan two minutes for each of 15 technical questions (including a follow-up) and 7½ minutes each for coding tasks 9 and 17. You can finish early. The server deadline survives reconnects and sign-outs. At expiry, only submitted answers count and empty slots receive zero. If you leave, open the results from your dashboard. Existing five-question sessions retain their original format. Submitted responses persist across sign-ins. Reopen a report to review coaching notes or print it to PDF.
+Create an account, choose Start new interview, select Software Engineer, Machine Learning Engineer or Frontend Developer, and upload your résumé. Check the extracted text before starting. Allow camera access to start a 45-minute interview. Saimaira welcomes you and asks you to introduce yourself. This unscored opening takes about a minute of the 45 minutes. The server uses the response for a brief acknowledgment and does not store the introduction text. The remaining 17 questions include 15 technical questions and coding tasks 9 and 17. You can finish early. The server deadline survives reconnects and sign-outs. At expiry, only submitted answers count and empty slots receive zero. If you leave, open the results from your dashboard. Existing five-question sessions retain their original format. Submitted responses persist across sign-ins. Reopen a report to review coaching notes or print it to PDF.
 
 | Mode | Behavior |
 | --- | --- |
@@ -80,7 +80,7 @@ Open http://127.0.0.1:8000. Use docker compose down to stop. The records volume 
 
 ## API and tests
 
-Send X-Hirenza with value 1 on POST and DELETE requests. Use the login cookie for protected routes. See main.py for routes, coach.py for model calls and questions.json for the guided bank. Tests use a temporary SQLite database by default. TEST_DB can point to a disposable PostgreSQL database and leaves test records there. AI calls are mocked.
+New full interviews return an introduction before numbered questions. While introduction is present, use index -1 for speech, transcript and answer requests. The first scored question still uses index 0. Send X-Hirenza with value 1 on POST and DELETE requests. Use the login cookie for protected routes. See main.py for routes, coach.py for model calls and questions.json for the guided bank. Tests use a temporary SQLite database by default. TEST_DB can point to a disposable PostgreSQL database and leaves test records there. AI calls are mocked.
 
 ```sh
 python -m unittest test_api
