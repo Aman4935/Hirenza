@@ -1388,7 +1388,7 @@ function Dashboard({
               : "Guided practice scores answer structure with a checklist. Enable AI coaching for a review of correctness and relevance."}{" "}
             Submitted answers are saved in your account.
           </p>
-          <p><strong>Proctoring</strong> · The third warning ends the interview without a score. Switching tabs or minimizing counts immediately. Copy, cut, paste, drag and drop, and right-click are blocked. On-device AI flags sustained phone visibility, looking away (estimated from head and eye position), and missing or multiple faces. Each continuous camera incident counts once. Warning reasons and times are saved. Camera frames are never uploaded or saved.</p>
+          <p><strong>Proctoring</strong> · The third warning ends the interview without a score. Switching tabs or minimizing counts immediately. Copy, cut, paste, drag and drop, and right-click are blocked and count as warnings. On-device AI flags sustained phone visibility, looking away (estimated from head and eye position), and missing or multiple faces. Ongoing violations earn repeated warnings. All warning types share one limit. Warning reasons and times are saved. Camera frames are never uploaded or saved.</p>
           <button disabled={busy || !uploadId || !resume.trim()}>Start interview →</button>
         </form>
         <section className="brief">

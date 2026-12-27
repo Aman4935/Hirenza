@@ -5,7 +5,10 @@ export const reasons = {
   phone: "Mobile phone detected",
   away: "Looking away from the screen",
   missing: "No face detected",
-  multiple: "Multiple faces detected"
+  multiple: "Multiple faces detected",
+  clipboard: "Clipboard attempt",
+  menu: "Right-click or context menu",
+  drag: "Drag and drop attempt"
 };
 
 export function useProctor(session, enabled, setSession) {
@@ -83,12 +86,22 @@ export function useProctor(session, enabled, setSession) {
       hidden=true;
       notify.current("tab");
     }
+    let lastAction="", lastTime=-Infinity;
     function restrict(e) {
       if (e.type==="keydown" && !((e.ctrlKey || e.metaKey) && ["c","v","x","insert"].includes(e.key.toLowerCase())) &&
           !(e.shiftKey && ["Insert","Delete","F10"].includes(e.key))) return;
       if (e.type==="beforeinput" && !/Paste|Drop|Cut|Drag/.test(e.inputType)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
+      // One action can fire keydown, clipboard and beforeinput in succession.
+      if (e.type==="dragover" || e.repeat) return;
+      const action=e.type==="contextmenu" || e.key==="F10" ? "menu" :
+        /drag|drop/i.test(e.type+" "+(e.inputType||"")) ? "drag" : "clipboard";
+      const now=performance.now();
+      if (action===lastAction && now-lastTime<500) return;
+      lastTime=now;
+      lastAction=action;
+      notify.current(action);
       setBlocked(true);
       clearTimeout(timer);
       timer=setTimeout(()=>setBlocked(false),4000);
@@ -110,12 +123,11 @@ export function useProctor(session, enabled, setSession) {
 
 export function Monitoring({preview,connected,guard}) {
   const [status,setStatus]=useState("Starting face check…");
-  const incident=useRef(false);
   const [limited,setLimited]=useState(false);
   const [attempt,retry]=useState(0);
   useEffect(()=>{
     if (!connected) return;
-    let worker, timer, timeout, previous, streak=0, stopped=false;
+    let worker, timer, timeout, previous, flagged=0, streak=0, stopped=false;
     const canvas=document.createElement("canvas");
     canvas.width=320;
     canvas.height=240;
@@ -138,7 +150,7 @@ export function Monitoring({preview,connected,guard}) {
     function sample(){
       const video=preview.current;
       if (document.hidden || !video || video.readyState<2) {
-        streak=0;
+        flagged=streak=0;
         timer=setTimeout(sample,1000);
         return;
       }
@@ -162,18 +174,21 @@ export function Monitoring({preview,connected,guard}) {
         clearTimeout(timeout);
         if (data==="error") return fail();
         if (data==="ready") return sample();
-        if(document.hidden) { streak=0; return sample(); }
+        if(document.hidden) { flagged=streak=0; return sample(); }
         const {count,phone,away}=typeof data==="number" ? {count:data} : data;
         const kind=phone ? "phone" : count===0 ? "missing" : count>1 ? "multiple" : away ? "away" : null;
         streak=kind===previous ? streak+1 : 1;
         previous=kind;
         if(!kind){
-          if(streak>=3) incident.current=false;
+          flagged=0;
           setStatus(limited ? "One face visible" : "Face, attention and phone checks active");
         } else {
           const threshold=kind==="phone" ? 3 : kind==="multiple" ? 4 : 6;
-          if(streak>=threshold && !incident.current) {
-            incident.current=true;
+          // Each complete window earns one warning, even without a clear frame.
+          // Alternating flags cannot suppress warnings indefinitely.
+          flagged++;
+          if(streak>=threshold || flagged>=6) {
+            flagged=streak=0;
             guard.notify.current?.(kind);
           }
           setStatus(reasons[kind]+". "+({
@@ -188,10 +203,10 @@ export function Monitoring({preview,connected,guard}) {
   },[connected,attempt,limited]);
   const warning = /^(No face|Multiple faces|Looking away|Mobile phone|Face check unavailable)/.test(status);
   return <aside className="monitor" aria-live="polite">
-    <div><b>Proctoring</b> · {connected ? warning ? <strong role="alert">Attention · {status}</strong> : status : "Camera disconnected"} · Video stays on this device
+    <div><b>Proctoring</b> · {connected ? warning ? <strong role="alert">Camera check · {status}</strong> : status : "Camera disconnected"} · Video stays on this device
     {connected && status==="Face check unavailable" && <button type="button" onClick={()=>retry(n=>n+1)}>Retry face check</button>}</div>
     {limited && <strong>Phone and attention checks unavailable. <button type="button" onClick={()=>setLimited(false)}>Retry AI checks</button></strong>}
-    {guard.count>0 && <strong role="alert">Warning {guard.count} of 3 · {reasons[guard.reason]}. {guard.count===2 ? "The next warning ends this interview." : "The third warning ends this interview."}</strong>}
+    {guard.count>0 && <strong role="alert">Warning {guard.count} of 3 · {reasons[guard.reason]}. {guard.count===2 ? "The next warning ends this interview." : "Ongoing violations count again. Warning 3 ends the interview."}</strong>}
     {guard.blocked && <strong role="alert">Clipboard, drag and drop, and right-click are disabled during the interview.</strong>}
     {guard.offline && <strong>Saving warning · Reconnecting…</strong>}
   </aside>;

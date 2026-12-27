@@ -19,6 +19,8 @@ const assert = require("node:assert/strict");
       const errors = [];
       page.on("pageerror", (e) => console.log(e.message));
       page.on("pageerror", (e) => errors.push(e.message));
+    // The fake webcam has no face. Isolate this flow from the proctor tests.
+    await page.route("**/vision-worker.js",r=>r.fulfill({contentType:"text/javascript",body:'onmessage=()=>postMessage({count:1});postMessage("ready");'}));
       await page.addInitScript(() => {
         localStorage.hirVoice = "device";
         window.SpeechRecognition = class {

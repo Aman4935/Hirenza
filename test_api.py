@@ -92,6 +92,18 @@ class Flow(unittest.TestCase):
         return self.c.post("/api/interviews/"+result.json()["id"]+"/answers",
                            json={"camera_active": True, "index": -1, "answer":"I enjoy building apps."})
 
+    def test_three_warnings_across_categories(self):
+        for kinds in [("phone",)*3, ("multiple",)*3, ("missing",)*3,
+                      ("clipboard","menu","drag"), ("phone","missing","multiple")]:
+            path = "/api/interviews/" + self.start(opening=True).json()["id"]
+            for n,kind in enumerate(kinds,1):
+                event = {"event_id":uuid4().hex,"kind":kind}
+                self.assertEqual(self.c.post(path+"/warning",json=event).json(),
+                                 {"count":n,"closed":n==3})
+            saved=self.c.get(path).json()
+            self.assertTrue(saved["report"]["terminated"])
+            self.assertEqual([e["kind"] for e in saved["tab_exits"]],list(kinds))
+
     def test_tab_exit_lock(self):
         path = "/api/interviews/" + self.start(opening=True).json()["id"]
         event = {"event_id": uuid4().hex}

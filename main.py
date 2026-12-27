@@ -468,7 +468,7 @@ def expired(data):
 
 
 class ProctorEvent(BaseModel):
-    kind: Literal["tab","phone","away","missing","multiple"] = "tab"
+    kind: Literal["tab","phone","away","missing","multiple","clipboard","menu","drag"] = "tab"
     event_id: str = Field(pattern=r"^[a-f0-9]{32}$")
 
 

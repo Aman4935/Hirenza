@@ -41,6 +41,8 @@ fs.writeFileSync(audio, wav);
     p.setDefaultTimeout(150000);
     p.on("pageerror", (e) => console.log("Page error", e.message));
     p.on("response", (r) => console.log(r.status(), r.url().split("/").pop()));
+    // The fake webcam has no face. Isolate this flow from the proctor tests.
+    await p.route("**/vision-worker.js",r=>r.fulfill({contentType:"text/javascript",body:'onmessage=()=>postMessage({count:1});postMessage("ready");'}));
     await p.addInitScript(() => {
       const orig = navigator.mediaDevices.getUserMedia.bind(
         navigator.mediaDevices,

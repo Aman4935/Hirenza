@@ -75,38 +75,27 @@ const crypto=require("node:crypto");
   await click("Start new interview");
   await p.locator("input[type=file]").setInputFiles({name:"resume.txt",mimeType:"text/plain",buffer:Buffer.from("Built a Python project using Redis.")});
   await p.getByText(/Text extracted/).waitFor();
-  const warning = kind=>p.waitForResponse(r=>r.url().endsWith("/warning") && r.request().postDataJSON().kind===kind);
-  const first = warning(simulate?"phone":"missing");
+  const mixed=process.env.MIXED_WARNINGS==="1";
+  const cameraKind=simulate?"phone":"missing";
+  const expected=mixed ? [cameraKind,"clipboard","menu"] : Array(3).fill(cameraKind);
+  const seen=[];
+  p.on("response",r=>{
+    if(r.url().endsWith("/warning")) seen.push(r);
+  });
   await click("Start interview");
   await p.locator(".monitor").waitFor();
-  assert.ok(await p.evaluate(()=>["copy","paste","cut","drop","contextmenu"].every(type=>!document.body.dispatchEvent(new Event(type,{bubbles:true,cancelable:true})))));
-  await p.locator(".monitor").getByText(/Clipboard/).waitFor();
-  await p.locator(".monitor").getByText(simulate?/Warning 1 of 3 · Mobile phone/:/Warning 1 of 3 · No face/).waitFor();
-  assert.deepEqual(await (await first).json(),{count:1,closed:false});
-  console.log("Clipboard and first camera warning OK");
-  if(simulate){
-    await p.waitForTimeout(4200);
-    await p.evaluate(()=>window.showSample(1));
-    await p.locator(".monitor").filter({hasText:"checks active"}).waitFor();
-    await p.waitForTimeout(5200);
-    const second = warning("away");
-    await p.evaluate(()=>window.showSample(2));
-    await p.locator(".monitor").getByText(/Warning 2 of 3 · Looking away/).waitFor();
-    assert.deepEqual(await (await second).json(),{count:2,closed:false});
-    console.log("Incident reset and looking-away warning OK");
-  }
-  const visible=hidden=>p.evaluate(hidden=>{
-    Object.defineProperty(document,"hidden",{configurable:true,value:hidden});
-    document.dispatchEvent(new Event("visibilitychange"));
-  },hidden);
-  for(let i=simulate?1:0;i<2;i++){
-    const result=warning("tab");
-    await visible(true);
-    await visible(true);
-    const response=await result;
-    assert.deepEqual(await response.json(),{count:i+2,closed:i===1});
-    await visible(false);
-    if(i===0)await p.locator(".monitor").getByText(/Warning 2 of 3/).waitFor();
+  for(let i=0;i<3;i++){
+    if(mixed && i>0){
+      assert.ok(await p.evaluate(events=>events.every(type=>
+        !document.body.dispatchEvent(new Event(type,{bubbles:true,cancelable:true}))),
+        i===1?["paste","paste"]:["contextmenu"]));
+    }
+    const deadline=Date.now()+75000;
+    while(!seen[i] && Date.now()<deadline)await p.waitForTimeout(100);
+    assert.ok(seen[i],"Timed out waiting for warning "+(i+1));
+    assert.equal(seen[i].request().postDataJSON().kind,expected[i]);
+    assert.deepEqual(await seen[i].json(),{count:i+1,closed:i===2});
+    console.log(expected[i],i+1,"closed",i===2);
   }
   await p.getByText(/cannot be resumed/).waitFor();
   assert.equal(await p.getByText(/^Warning [123] ·/).count(),3);
