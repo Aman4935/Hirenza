@@ -5,7 +5,7 @@ let weights;
 const timelines = new WeakMap();
 async function analyze(buffer, signal) {
   if (timelines.has(buffer)) return timelines.get(buffer);
-  weights ??= fetch("/assets/interviewer/viseme-model.bin")
+  weights ??= fetch("/assets/interviewer/viseme-model.bin", {signal: AbortSignal.timeout(5000)})
     .then((r) => {
       if (!r.ok) throw Error("Model unavailable");
       return r.arrayBuffer();
@@ -50,7 +50,9 @@ async function post(url, body, signal) {
     headers["Content-Type"] = "application/json";
     body = JSON.stringify(body);
   }
-  const response = await fetch(url, { method: "POST", headers, body, signal });
+  const limit = body instanceof FormData ? 35000 : 10000;
+  const response = await fetch(url, { method: "POST", headers, body,
+    signal: AbortSignal.any([signal, AbortSignal.timeout(limit)]) });
   if (!response.ok) {
     const failure = await response.json().catch(() => null);
     throw Error(
@@ -116,7 +118,7 @@ function synthesize(text, signal) {
   clearTimeout(idle);
   return new Promise((resolve, reject) => {
     engine ??= new Worker("/assets/narrator.js");
-    const timeout = setTimeout(() => fail(Error("Narration timed out")), 90000);
+    const timeout = setTimeout(() => fail(Error("Narration timed out")), window.speechSynthesis?.getVoices().length ? 15000 : 60000);
     function clear() {
       clearTimeout(timeout);
       signal.removeEventListener("abort", abort);
@@ -139,6 +141,25 @@ function synthesize(text, signal) {
     engine.postMessage(text);
   });
 }
+// Favor sentence boundaries and avoid splitting technical names at a dot.
+export function speechParts(prompt) {
+  const words = prompt.replace(/\b(React|Node|Express)\.js\b/gi, "$1 J S")
+    .replace(/\b(API|JWT|HTML|CSS|HTTP|AWS|AI|UI)\b/g, x => x.split("").join(" "))
+    .trim().split(/\s+/);
+  const parts = [];
+  let line = "";
+  for (const word of words) {
+    if (line && (line.length + word.length >= 155 ||
+        (line.length > 48 && /[.!?]$/.test(line)) ||
+        (line.length > 100 && /[,;:]$/.test(line)))) {
+      parts.push(line);
+      line = "";
+    }
+    line += (line ? " " : "") + word;
+  }
+  if (line) parts.push(line);
+  return parts;
+}
 let stock;
 export async function backup({ prompt, ctx, signal, meter, mode, speed }) {
   await ctx.resume();
@@ -146,15 +167,33 @@ export async function backup({ prompt, ctx, signal, meter, mode, speed }) {
   if (!stock)
     stock = await (await fetch("/assets/voices.json", { signal })).json();
   if (!Object.hasOwn(stock, prompt)) {
-    // Bound model memory for long prompts, respecting word boundaries.
-    for (const chunk of prompt.replace(/\s+/g, " ").match(/.{1,240}(?:\s|$)|.{1,240}/g) || []) {
-      mode("Preparing voice");
-      const pcm = await synthesize(chunk, signal);
+    const parts = speechParts(prompt);
+    async function generate(text) {
+      const pcm = await synthesize(text, signal);
+      signal.throwIfAborted();
       const buffer = ctx.createBuffer(1, pcm.length, 22050);
       buffer.copyToChannel(pcm, 0);
-      await play({ctx, buffer, speed, meter, signal, mode});
+      await analyze(buffer, signal).catch(() => null);
+      signal.throwIfAborted();
+      return buffer;
     }
-    return;
+    let buffer = await generate(parts.shift());
+    while (true) {
+      const next = parts.length ? generate(parts.shift()).catch(error => ({error})) : null;
+      await play({ctx, buffer, speed, meter, signal, mode});
+      if (!next) return;
+      mode("Preparing voice");
+      buffer = await next;
+      if (buffer.error) throw buffer.error;
+    }
+  }
+  // Load weights during the greeting instead of blocking the first custom question.
+  if (!engine && !navigator.connection?.saveData) {
+    try {
+      engine = new Worker("/assets/narrator.js");
+      engine.postMessage(null);
+      idle = setTimeout(unload, 180000);
+    } catch { unload(); }
   }
   const bytes = Uint8Array.from(atob(stock[prompt]), (c) => c.charCodeAt(0));
   const buffer = await ctx.decodeAudioData(bytes.buffer);
@@ -253,13 +292,13 @@ export async function record({ ctx, url, index, signal, meter, mode, finish }) {
         const volume = rms(analyser, samples),
           now = performance.now();
         meter.current = Math.min(1, volume * 6);
-        if (volume > 0.018) {
+        if (volume > 0.011) {
           active += 50;
           last = now;
         }
-        if (now - start > 120000 || size > 3200000) end();
+        if (now - start > 180000 || size > 3200000) end();
         else if (active >= 250 && now - last > 2300) end();
-        else if (active < 250 && now - start > 12000)
+        else if (active < 250 && now - start > 18000)
           end(Error("No speech detected. Check your microphone and retry."));
       }, 50);
       function abort() {

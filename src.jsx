@@ -40,7 +40,7 @@ import { python } from "@codemirror/lang-python";
 import { javascript } from "@codemirror/lang-javascript";
 import { cpp } from "@codemirror/lang-cpp";
 import { java } from "@codemirror/lang-java";
-import { narrate, record, backup } from "./voice";
+import { narrate, record, backup, speechParts } from "./voice";
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import Interviewer from "./Interviewer";
@@ -1297,7 +1297,7 @@ function Dashboard({
               placeholder="e.g. REST API design and caching"
             />
           </label>
-          <p><strong>Voice interview</strong> · Saimaira reads each question. Your microphone opens automatically five seconds later, except during coding. Allow microphone access when prompted. Responses are transcribed and submitted after a five-second review.</p>
+          <p><strong>Voice interview</strong> · Saimaira reads each question. Your microphone opens automatically five seconds later, except during coding. Returning to this tab restarts an interrupted question unless you paused it. Allow microphone access when prompted. Responses are transcribed and submitted after a five-second review.</p>
           <p>{user.voice ? "Groq may process question text and recordings for speech and transcription." : "Your browser may send audio to its speech recognition service."} Use headphones. Press Escape to pause.</p>
           <p>Local neural speech for custom questions may download about 90 MB on first use.</p>
           <div className="resume-box">
@@ -1784,7 +1784,9 @@ function InterviewTurn({
     welcome = index === 0 ? s.welcome : "",
     spoken = welcome ? welcome + " " + q.prompt : q.prompt;
   const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const blockedVoice = useRef(false);
+  const blockedVoice = useRef(0);
+  const held = useRef(false), retries = useRef(0);
+  const [visible, setVisible] = useState(!document.hidden);
   const [speaker, setSpeaker] = useState(() =>
       localStorage.hirVoice === "device"
         ? "device"
@@ -1820,7 +1822,8 @@ function InterviewTurn({
     meter.current = 0;
     meter.word = null;
   }
-  function pause() {
+  function pause(manual = true) {
+    held.current = manual;
     stop();
     setNotice("");
     setPaused(true);
@@ -1843,6 +1846,7 @@ function InterviewTurn({
       return;
     }
     stop();
+    held.current = false;
     run(async () => {
       try {
         setSession(
@@ -1863,13 +1867,21 @@ function InterviewTurn({
     clearTimeout(timer.current);
     const deadline = performance.now() + 5000;
     const tick = () => {
-      if (document.hidden || !canSubmit()) return pause();
+      if (document.hidden || !canSubmit()) return pause(false);
       const remaining = deadline - performance.now();
       if (remaining <= 0) return done();
       setMode(label + " in " + Math.ceil(remaining / 1000) + "s");
       timer.current = setTimeout(tick, Math.min(1000, Math.ceil(remaining)));
     };
     tick();
+  }
+  function retryListening() {
+    if (retries.current >= 2 || document.hidden || !canSubmit()) return false;
+    retries.current++;
+    stop();
+    setNotice("I didn’t catch that. I’ll listen again in five seconds.");
+    countdown("Mic", capture);
+    return true;
   }
   function afterSpeech() {
     setNotice("");
@@ -1878,6 +1890,7 @@ function InterviewTurn({
   }
   function review(value) {
     const transcript = value.trim();
+    if (!transcript && retryListening()) return;
     if (!transcript || transcript.length > 12000) {
       pause();
       setHint(transcript ? "Please give a shorter answer." : "No speech detected. Check your microphone.");
@@ -1888,6 +1901,8 @@ function InterviewTurn({
     countdown("Sending", () => submit(transcript));
   }
   function resumeTurn() {
+    held.current = false;
+    retries.current = 0;
     if (document.hidden || !canSubmit()) return;
     if (draft.current && !q.code) {
       setPaused(false);
@@ -1902,7 +1917,7 @@ function InterviewTurn({
       return;
     }
     setMode("Preparing voice");
-    if (cloud && speaker !== "local" && !blockedVoice.current) {
+    if (cloud && speaker !== "local" && Date.now() >= blockedVoice.current) {
       try {
         await narrate({
           url,
@@ -1919,7 +1934,7 @@ function InterviewTurn({
         return;
       } catch (e) {
         if (signal.aborted) return;
-        if (e.message.includes("Orpheus terms")) blockedVoice.current = true;
+        if (e.message.includes("Orpheus terms")) blockedVoice.current = Date.now() + 60000;
         setNotice("Cloud speech unavailable. Trying built-in narration.");
       }
     }
@@ -1949,7 +1964,8 @@ function InterviewTurn({
     }
   }
   async function capture() {
-    if (q.code || document.hidden || !canSubmit()) return pause();
+    if (q.code || document.hidden || !canSubmit()) return pause(false);
+    setNotice("");
     const signal = startJob();
     if (!useWhisper) return listen();
     try {
@@ -1959,6 +1975,7 @@ function InterviewTurn({
       if (!signal.aborted) review(transcript);
     } catch (e) {
       if (signal.aborted) return;
+      if (/no (clear )?speech/i.test(e.message) && retryListening()) return;
       pause();
       setHint(e.name === "NotAllowedError"
         ? "Allow microphone access in browser settings, then resume."
@@ -1967,7 +1984,8 @@ function InterviewTurn({
   }
   useEffect(() => {
     function hidden() {
-      if (document.hidden) pause();
+      if (document.hidden && !held.current) pause(false);
+      setVisible(!document.hidden);
     }
     function escape(e) {
       if (e.key === "Escape") pause();
@@ -1984,6 +2002,7 @@ function InterviewTurn({
     cancel();
     clearTimeout(timer.current);
     if (playback.current) {
+      playback.current.onboundary = playback.current.onstart = null;
       playback.current.onend = playback.current.onerror = null;
       playback.current = null;
       window.speechSynthesis?.cancel();
@@ -2001,22 +2020,24 @@ function InterviewTurn({
     draft.current = "";
     setHint("");
     setNotice("");
+    retries.current = 0;
     clips.current.clear();
-    setPaused(false);
+    setPaused(held.current);
     return () => stop();
   }, [index]);
   useEffect(() => {
-    if (!connected || document.hidden) pause();
+    if (held.current) return;
+    if (!connected || !visible || document.hidden) pause(false);
     else if (!draft.current) read();
-    else setPaused(true);
-  }, [connected, index]);
-  function deviceSpeech() {
+    else pause();
+  }, [connected, visible, index]);
+  function deviceSpeech(parts = speechParts(spoken)) {
     if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
       pause();
       setHint("Speech playback unavailable. Choose another voice and resume.");
       return;
     }
-    const voice = new SpeechSynthesisUtterance(spoken);
+    const voice = new SpeechSynthesisUtterance(parts.shift());
     playback.current = voice;
     voice.rate = speed;
     const voices = window.speechSynthesis.getVoices();
@@ -2029,8 +2050,13 @@ function InterviewTurn({
     voice.lang = preferred?.lang || "en-US";
     // Device speech does not expose PCM. Approximate the visible consonants
     // from word boundaries and return to neutral at the end of each word.
+    voice.onstart = () => {
+      meter.word = { text: voice.text.toLowerCase(), at: performance.now(), speed };
+      meter.current = 0.8;
+    };
     voice.onboundary = (e) => {
-      const word = spoken.slice(e.charIndex).split(/\s/)[0];
+      if (e.name === "sentence") return;
+      const word = voice.text.slice(e.charIndex).split(/\s/)[0];
       meter.word = { text: word.toLowerCase(), at: performance.now(), speed };
 
       meter.current = 0.85;
@@ -2044,6 +2070,8 @@ function InterviewTurn({
       playback.current = null;
       clearTimeout(timer.current);
       meter.current = 0;
+      meter.word = null;
+      if (parts.length) return deviceSpeech(parts);
       afterSpeech();
     };
     voice.onerror = () => {
@@ -2103,6 +2131,7 @@ function InterviewTurn({
       };
       rec.onerror = (event) => {
         if (recognition.current !== rec) return;
+        if (event.error === "no-speech" && retryListening()) return;
         pause();
         setHint(event.error === "not-allowed"
           ? "Allow microphone access in browser settings, then resume."
@@ -2119,7 +2148,7 @@ function InterviewTurn({
     <div className={"columns call" + (connected ? "" : " offline-call")}>
       <div className="conference">
         <div className="host">
-          <Interviewer mode={mode} meter={meter} speaker={speaker} />
+          <Interviewer mode={paused ? "Paused" : mode} meter={meter} speaker={speaker} />
           {children}
           <div className="soundbars" aria-hidden="true" ref={bar} />
         </div>
@@ -2132,7 +2161,7 @@ function InterviewTurn({
                 disabled={!!mode || busy}
                 onChange={(e) => {
                   setSpeaker(e.target.value);
-                  blockedVoice.current = false;
+                  blockedVoice.current = 0;
                   localStorage.hirVoice = e.target.value;
                   setNotice("");
                 }}
@@ -2150,13 +2179,15 @@ function InterviewTurn({
           </div>
           <nav className="controls" aria-label="Interview audio">
             {(mode || paused) && (
-              <button className="quiet" disabled={busy} onClick={paused ? resumeTurn : pause}>
+              <button className="quiet" disabled={busy} onClick={paused ? resumeTurn : () => pause()}>
                 {paused ? "Resume" : "Pause"}
               </button>
             )}
             {!q.code && text && (paused || mode.startsWith("Sending")) && (
               <button className="quiet" disabled={busy} onClick={() => {
                 stop();
+                held.current = false;
+                retries.current = 0;
                 setPaused(false);
                 setText("");
                 draft.current = "";

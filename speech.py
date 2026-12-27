@@ -71,6 +71,9 @@ def request(endpoint, **kwargs):
 
 
 def narrate(prompt, part, voice):
+    # Keep technical names intelligible when read aloud.
+    prompt = re.sub(r"\b(React|Express|Node)\.js\b", r"\1 J S", prompt, flags=re.I)
+    prompt = re.sub(r"\b(API|JWT|HTML|CSS|HTTP|AWS|AI|UI)\b", lambda match: " ".join(match[0]), prompt)
     segments = chunks(prompt)
     if not 0 <= part < len(segments):
         raise HTTPException(404, "No such audio segment.")

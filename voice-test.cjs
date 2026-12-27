@@ -73,11 +73,20 @@ fs.writeFileSync(audio, wav);
         characterData: true,
       });
     });
+    const visibility = hidden => p.evaluate(value => {
+      Object.defineProperty(document,"hidden",{configurable:true,value});
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, hidden);
     {
       await p.route("**/speech", (r) =>
         r.fulfill({ status: 503, json: { detail: "Use fallback" } }),
       );
+      let missed = false;
       await p.route("**/transcript?*", (r) => {
+        if (!missed) {
+          missed = true;
+          return r.fulfill({status:422,json:{detail:"No clear speech detected. Please try again."}});
+        }
         assert.ok(r.request().postDataBuffer().length > 5000);
         return r.fulfill({
           json: {
@@ -118,13 +127,23 @@ fs.writeFileSync(audio, wav);
       assert.equal(await p.locator(".studio textarea").count(),0);
       console.log("review:", await p.locator(".transcript").innerText());
       await p.getByText(/1 \/ 10/).waitFor();
+      await p.locator(".portrait[data-mode=Speaking]").waitFor();
+      await visibility(true);
+      await p.locator(".portrait[data-mode=Paused]").waitFor();
+      await visibility(false);
+      await p.locator(".portrait[data-mode=Speaking]").waitFor();
       await p.waitForFunction(() =>
         document.querySelector(".status")?.textContent.includes("Listening"),
       );
       await click("Pause");
+      await visibility(true);
+      await p.waitForTimeout(200);
+      await visibility(false);
+      await p.waitForTimeout(300);
+      assert.equal(await p.locator(".portrait").getAttribute("data-mode"), "Paused");
       const delays = await p.evaluate(() => window.delays);
       console.log("Delay in milliseconds", delays);
-      assert.ok(delays.length === 2 && delays.every(d => d >= 4900 && d < 6100));
+      assert.ok(delays.length === 3 && [delays[0],delays[2]].every(d => d >= 4900 && d < 6100));
       await p.waitForFunction(
         () =>
           window.trackLog.length >= 2 &&

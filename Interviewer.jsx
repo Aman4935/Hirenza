@@ -16,7 +16,7 @@ export default function Interviewer({ meter, mode, speaker }) {
     const host = mount.current;
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
     set("loading");
-    let head, rest, energy = 0, previous = 0, nodAt = -Infinity;
+    let head, rest, energy = 0, previous = 0, lastFrame = 0, nodAt = -Infinity;
     const frame = () => {
       const track = meter.timeline;
       const now = performance.now();
@@ -25,17 +25,21 @@ export default function Interviewer({ meter, mode, speaker }) {
       if (track) {
         const { ctx, start, speed, segments, events } = track;
         const stamp = ctx.getOutputTimestamp?.();
-        const time = stamp?.contextTime
-          ? stamp.contextTime + (now - stamp.performanceTime) / 1000
+        // Follow the audio reaching the speakers, including Bluetooth latency.
+        // A stale output timestamp after resume should never advance the mouth.
+        const age = now - stamp?.performanceTime;
+        const time = stamp?.contextTime && age >= 0 && age < 150
+          ? Math.min(ctx.currentTime, stamp.contextTime + age / 1000)
           : ctx.currentTime - (ctx.outputLatency || 0);
-        const ms = (time - start) * 1000 * speed;
+        const frameLead = Math.min(32, Math.max(0, now - lastFrame));
+        const ms = ((time - start) * 1000 + frameLead) * speed;
         visemes = mouthAt(segments, ms);
         talk = isSpeakingAt(events, ms);
       } else if (state.current === "Speaking" && meter.current) {
         talk = true;
         const word = meter.word;
-        const letter =
-          word?.text[Math.floor(((now - word.at) * word.speed) / 65)] || "";
+        const letter = word?.text[Math.floor(((now - word.at) * word.speed) / 65)] || "";
+        if (word && !letter.trim()) talk = false;
         const shape = /[bmp]/.test(letter)
           ? "PP"
           : /[fv]/.test(letter)
@@ -45,8 +49,9 @@ export default function Interviewer({ meter, mode, speaker }) {
               : /[ei]/.test(letter)
                 ? "E"
                 : "aa";
-        visemes = { [shape]: meter.current * (word ? 0.65 : 0.5) };
+        if (talk) visemes = { [shape]: meter.current * (word ? 0.78 : 0.5) };
       }
+      lastFrame = now;
       // Animate the neck joint relative to its bind pose. Keep the torso still.
       if (head) {
         head.rotation.copy(rest);

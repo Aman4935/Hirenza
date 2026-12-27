@@ -56,13 +56,19 @@ async function synthesize(text) {
   const {output} = await session.run({
     input: new ort.Tensor("int64", BigInt64Array.from(ids, BigInt), [1, ids.length]),
     input_lengths: new ort.Tensor("int64", BigInt64Array.of(BigInt(ids.length)), [1]),
-    scales: new ort.Tensor("float32", Float32Array.of(0.667,1,0.333), [3])
+    scales: new ort.Tensor("float32", Float32Array.of(0.62,1.035,0.39), [3])
   });
   return output.data.slice();
 }
+let loading;
 onmessage = async ({data}) => {
+  if (data === null) {
+    loading ??= initialize();
+    loading.catch(() => { loading = null; });
+    return;
+  }
   try {
-    session ??= await initialize();
+    session ??= await (loading ??= initialize());
     const pcm = await synthesize(data);
     postMessage(pcm,[pcm.buffer]);
   } catch(error) {
