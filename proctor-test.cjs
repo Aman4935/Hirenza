@@ -75,19 +75,24 @@ const crypto=require("node:crypto");
   await click("Start new interview");
   await p.locator("input[type=file]").setInputFiles({name:"resume.txt",mimeType:"text/plain",buffer:Buffer.from("Built a Python project using Redis.")});
   await p.getByText(/Text extracted/).waitFor();
+  const warning = kind=>p.waitForResponse(r=>r.url().endsWith("/warning") && r.request().postDataJSON().kind===kind);
+  const first = warning(simulate?"phone":"missing");
   await click("Start interview");
   await p.locator(".monitor").waitFor();
   assert.ok(await p.evaluate(()=>["copy","paste","cut","drop","contextmenu"].every(type=>!document.body.dispatchEvent(new Event(type,{bubbles:true,cancelable:true})))));
   await p.locator(".monitor").getByText(/Clipboard/).waitFor();
   await p.locator(".monitor").getByText(simulate?/Warning 1 of 3 · Mobile phone/:/Warning 1 of 3 · No face/).waitFor();
+  assert.deepEqual(await (await first).json(),{count:1,closed:false});
   console.log("Clipboard and first camera warning OK");
   if(simulate){
     await p.waitForTimeout(4200);
     await p.evaluate(()=>window.showSample(1));
     await p.locator(".monitor").filter({hasText:"checks active"}).waitFor();
     await p.waitForTimeout(5200);
+    const second = warning("away");
     await p.evaluate(()=>window.showSample(2));
     await p.locator(".monitor").getByText(/Warning 2 of 3 · Looking away/).waitFor();
+    assert.deepEqual(await (await second).json(),{count:2,closed:false});
     console.log("Incident reset and looking-away warning OK");
   }
   const visible=hidden=>p.evaluate(hidden=>{
@@ -95,7 +100,7 @@ const crypto=require("node:crypto");
     document.dispatchEvent(new Event("visibilitychange"));
   },hidden);
   for(let i=simulate?1:0;i<2;i++){
-    const result=p.waitForResponse(r=>r.url().endsWith("/warning"));
+    const result=warning("tab");
     await visible(true);
     await visible(true);
     const response=await result;
