@@ -279,7 +279,8 @@ def resume(request: Request, file: UploadFile = File(), name=Depends(account)):
         c.execute(uploads.insert().values(
             id=receipt, owner=name, login=digest(request), expires=int(time.time())+3600
         ))
-    return {"text": text[:6000], "truncated": truncated or len(text) > 6000, "upload_id": receipt}
+    return {"text": text[:6000], "truncated": truncated or len(text) > 6000, "upload_id": receipt,
+            "question_count": coach.question_count(text[:6000])}
 
 
 class Setup(BaseModel):
@@ -385,13 +386,17 @@ def start(body: Setup, request: Request, name=Depends(account)):
         ai=body.ai,
         level=body.level,
         introduction=GREETING,
+        coding_required=True,
         questions=coach.plan(
             body.role, body.resume.strip(), body.ai, body.level, body.focus.strip()
         ),
         answers=[],
         report=None,
     )
-    return save_new(data, name, 2700, receipt)
+    # One minute for the introduction, plus up to two minutes of extra time.
+    data["extra_minutes"] = secrets.randbelow(3)
+    data["duration_minutes"] = 1 + sum(q["minutes"] for q in data["questions"]) + data["extra_minutes"]
+    return save_new(data, name, 60 * data["duration_minutes"], receipt)
 
 
 class Drill(BaseModel):
@@ -528,6 +533,8 @@ def submit(sid: str, body: Answer, name=Depends(account)):
         data["welcome"] = acknowledgement(body.answer)
         return conclude(data, name, i, False)
     if data["questions"][i].get("task"):
+        if data.get("coding_required") and body.skip:
+            raise HTTPException(422, "Submit code for both required coding questions.")
         result = (
             dict(skipped=True, points=0, passed=0, total=5, cases=[], error="")
             if body.skip
@@ -545,7 +552,7 @@ def submit(sid: str, body: Answer, name=Depends(account)):
         except HTTPException:
             follow = coach.followup(data["role"], "", "", False)
         if "total" in data:
-            data["questions"][1] = follow
+            data["questions"][1].update(follow)
         else:
             data["questions"].insert(1, follow)
     return conclude(data, name, i, False)

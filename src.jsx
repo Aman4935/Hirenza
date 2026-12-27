@@ -349,11 +349,11 @@ function Lobby({start, paused}) {
         <div className="facts">
           <span>
             <Timer />
-            45 minutes
+            Adaptive timer
           </span>
           <span>
             <MessagesSquare />
-            15 technical questions
+            8–12 technical
           </span>
           <span>
             <CodeXml />2 coding tasks
@@ -446,8 +446,8 @@ function Walkthrough() {
           ],
           [
             Timer,
-            "Take a 45-minute interview",
-            "Answer 15 technical questions and solve two coding challenges. Keep your camera on throughout.",
+            "Meet Saimaira",
+            "Introduce yourself, then answer 8–12 technical questions and complete two required coding tasks. Harder questions get more time.",
           ],
           [
             ChartNoAxesCombined,
@@ -1087,6 +1087,7 @@ function Dashboard({
     [filter, choose] = useState("All"),
     [role, setRole] = useState(user.roles[0]);
   const [resume, setResume] = useState(""),
+    [planCount, setPlanCount] = useState(null),
     [uploadNote, setUploadNote] = useState(""),
     [uploadId, setUploadId] = useState(""),
     [ai, setAI] = useState(false);
@@ -1267,7 +1268,7 @@ function Dashboard({
             });
           }}
         >
-          <small>45 MINUTES · INTRODUCTION + 17 SCORED QUESTIONS</small>
+          <small>INTRODUCTION + {uploadId && planCount ? planCount : "10–14"} SCORED QUESTIONS</small>
           <h2>Set up an interview</h2>
           <label>
             Target role
@@ -1301,9 +1302,9 @@ function Dashboard({
             <input
               name="narrate"
               type="checkbox"
-              defaultChecked={localStorage.hirNarrate !== "no"}
+              defaultChecked
             />{" "}
-            Read the welcome and questions aloud{" "}
+            Automatically read every question, including coding tasks, aloud{" "}
             {user.voice ? "via Groq (shares prompts)" : ""}
           </label>
           <p>Local neural speech for custom questions may download about 90 MB on first use.</p>
@@ -1327,6 +1328,7 @@ function Dashboard({
                     const data = new FormData();
                     data.append("file", file);
                     const result = await api("resume", data);
+                    setPlanCount(result.question_count);
                     setUploadId(result.upload_id);
                     setResume(result.text);
                     setUploadNote(
@@ -1348,7 +1350,7 @@ function Dashboard({
                   value={resume}
                   disabled={busy}
                   maxLength={6000}
-                  onChange={(e) => setResume(e.target.value)}
+                  onChange={(e) => { setPlanCount(null); setResume(e.target.value); }}
                   required placeholder="Review your extracted experience."
                 />
                 <div className="row">
@@ -1401,10 +1403,10 @@ function Dashboard({
           </span>
           <h2>Interview format</h2>
           {[
-            ["Time limit", "45 minutes"],
+            ["Time limit", "Based on difficulty"],
             ["Introduction", "Unscored"],
-            ["Technical", "15 questions"],
-            ["Coding", "2 challenges"],
+            ["Technical", (uploadId && planCount ? planCount - 2 : "8–12") + " questions"],
+            ["Coding", "2 required tasks"],
             ["Feedback", "Score out of 100"],
           ].map(([k, v]) => (
             <div className="line" key={k}>
@@ -1420,8 +1422,9 @@ function Dashboard({
             </p>
           </aside>
           <p>
-            Plan for 2 minutes per technical question and 7½ minutes per coding
-            task. Submit before time runs out.
+            Your projects and skills determine the question count. Saimaira sets one
+            timer for the whole interview, with more time for harder questions.
+            Both coding tasks require a submission.
           </p>
         </section>
       </div>
@@ -1472,7 +1475,7 @@ function Dashboard({
           <p>
             {active
               ? "Your " + active.role + " session is waiting."
-              : "15 technical questions · 2 coding challenges · 45 minutes"}
+              : "8–12 technical questions · 2 required coding tasks · Adaptive timer"}
           </p>
           <div className="launch">
             <button
@@ -1725,7 +1728,7 @@ function Interview(props) {
       </div>
       {s.introduction ? (
         <div className="rundown welcome-line">
-          <AudioLines size={17}/> Welcome · Unscored introduction
+          <AudioLines size={17}/> Welcome · {s.total} scored questions · {s.duration_minutes} min
         </div>
       ) : (
       <div className="rundown">
@@ -2029,17 +2032,14 @@ function InterviewTurn({
     return () => stop();
   }, [index]);
   useEffect(() => {
-    if (!connected) pause();
-    else if (auto || handsRef.current) read();
-  }, [connected, index]);
-  useEffect(() => {
-    if (
-      !auto &&
-      !handsRef.current &&
-      ["Speaking", "Preparing voice"].includes(mode)
-    )
+    if (!connected) {
+      pause();
+    } else if (auto || handsRef.current) {
+      if (!job.current && !playback.current && !recognition.current && !draft.current) read();
+    } else if (["Speaking", "Preparing voice"].includes(mode)) {
       stop();
-  }, [auto]);
+    }
+  }, [connected, index, auto]);
   function deviceSpeech() {
     if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
       pause();
@@ -2267,12 +2267,13 @@ function InterviewTurn({
       </div>
       <section hidden={!connected} key={index}>
         {intro ? (
-          <small>Getting to know you · {s.role}</small>
+          <small>Unscored introduction · {s.role}</small>
         ) : (
         <>
         <small>
           {s.level} · {s.role} · {index + 1} / {s.total} ·{" "}
           {q.code ? "Coding" : "Technical"}
+          {q.difficulty && ` · ${q.difficulty} · Suggested ${q.minutes} min`}
         </small>
         <progress
           aria-label="Current question"
@@ -2297,7 +2298,7 @@ function InterviewTurn({
           </aside>
         )}
         {q.task ? (
-          <Coding
+          <Coding required={s.coding_required}
             {...{ q, index, url, run, busy, submit, canSubmit, role: s.role }}
           />
         ) : (
@@ -2721,7 +2722,7 @@ function TestResults({ result, examples }) {
   );
 }
 
-function Coding({ q, index, url, run, busy, submit, canSubmit, role }) {
+function Coding({ required, q, index, url, run, busy, submit, canSubmit, role }) {
   const [language, setLanguage] = useState(
     role === "Frontend Developer" ? "JavaScript" : "Python",
   );
@@ -2799,6 +2800,7 @@ function Coding({ q, index, url, run, busy, submit, canSubmit, role }) {
         <button disabled={disabled} onClick={() => submit(source, params)}>
           Submit code →
         </button>
+        {!required && (
         <button
           disabled={busy}
           className="link"
@@ -2813,6 +2815,7 @@ function Coding({ q, index, url, run, busy, submit, canSubmit, role }) {
         >
           Skip
         </button>
+        )}
       </nav>
       {message && <p role="alert">{message}</p>}
       <TestResults result={result} examples={q.examples} />

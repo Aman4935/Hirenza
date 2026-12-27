@@ -207,20 +207,78 @@ TRACKS = {
 }
 
 
+# Count distinct experience statements and skill areas, ignoring contact details.
+SKILL_AREAS = (
+    r"python|java|javascript|typescript|golang|rust|kotlin|swift",
+    r"sql|mysql|postgresql|postgres|mongodb|redis|sqlite",
+    r"react|angular|vue|html|css|next\.js|frontend",
+    r"django|spring|fastapi|flask|node\.js|backend|rest|graphql",
+    r"docker|kubernetes|aws|azure|gcp|terraform|devops",
+    r"machine learning|deep learning|pytorch|tensorflow|nlp|scikit.learn|llm",
+    r"pytest|testing|selenium|playwright|junit|cypress",
+    r"spark|kafka|airflow|pandas|data engineering|power bi",
+)
+
+
+def question_count(resume):
+    lines = {
+        " ".join(line.lower().strip(" •-").split())
+        for line in re.split(r"[\n•;]|(?<=[.!?])\s+", resume)
+        if not re.search(r"@|https?://|www\.", line)
+    }
+    projects = sum(
+        len(line.split()) >= 3 and bool(re.search(
+            r"\b(project|built|developed|created|implemented|designed|deployed|"
+            r"optimized|managed|led|reduced|improved|intern|engineer|maintained)\b", line
+        ))
+        for line in lines
+    )
+    text = " ".join(sorted(lines))
+    skills = sum(bool(re.search(r"\b(?:" + area + r")\b", text)) for area in SKILL_AREAS)
+    breadth = min(projects, 6) + min(skills, 5)
+    return 14 if breadth >= 7 else 12 if breadth >= 4 else 10
+
+
+# Difficulty follows the role-specific bank order. The follow-up reserves its
+# time before the candidate answers, so their deadline cannot shift mid-session.
+TRACK_DIFFICULTY = {
+    "Software Engineer": (2, 2, 3, 1, 2),
+    "Frontend Developer": (1, 3, 2, 2, 3),
+    "Machine Learning Engineer": (2, 2, 3, 2, 3),
+}
+CORE_DIFFICULTY = (2, 2, 3, 1, 3, 2)
+TASK_DIFFICULTY = {"repeat": 1, "merge": 2, "precision": 2, "mse": 1, "clicks": 1, "streak": 2}
+
+
+def timed(question, rank):
+    # Compound generated prompts need more explanation than a single ask.
+    if not question.get("task") and (question["prompt"].count("?") > 1
+                                     or len(question["prompt"].split()) > 45):
+        rank = min(3, rank + 1)
+    minutes = (7, 10, 14) if question.get("task") else (1, 2, 3)
+    return dict(question, difficulty=("Easy", "Medium", "Hard")[rank-1], minutes=minutes[rank-1])
+
+
 def plan(role, resume, ai, level="Mid-level", focus=""):
     opening, design, diagnosis = initial(role, resume, ai, level, focus)
-    extra = [dict(prompt=q, tip=t) for q, t in TRACKS[role] + CORE]
-    # Reserve the adaptive follow-up so a timeout before answer one still has 17 slots.
-    return [
-        opening,
-        followup(role, "", "", False),
-        design,
-        diagnosis,
-        *extra[:4],
-        judge.challenge(role, 0),
-        *extra[4:],
-        judge.challenge(role, 1),
+    depth = {"Junior": 1, "Mid-level": 2, "Senior": 3}[level]
+    count = question_count(resume)
+    questions = [
+        timed(opening, depth),
+        timed(followup(role, "", "", False), depth),
+        timed(design, min(3, depth + 1)),
+        timed(diagnosis, min(3, depth + 1)),
     ]
+    # Alternate domain and general problems even on the shortest plan.
+    domain = list(zip(TRACKS[role], TRACK_DIFFICULTY[role], strict=True))
+    core = list(zip(CORE, CORE_DIFFICULTY, strict=True))
+    pool = [item for pair in zip(domain, core) for item in pair]
+    for (prompt, tip), rank in pool[:count-6]:
+        questions.append(timed(dict(prompt=prompt, tip=tip), rank))
+    for number, position in enumerate((count//2 - 1, count-1)):
+        task = judge.challenge(role, number)
+        questions.insert(position, timed(task, TASK_DIFFICULTY[task["task"]]))
+    return questions
 
 
 def initial(role, resume, ai, level="Mid-level", focus=""):

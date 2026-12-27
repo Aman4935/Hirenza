@@ -86,6 +86,7 @@ const assert = require("node:assert/strict");
       await page.waitForFunction(() => window.preTrack.readyState === "ended");
       await click("Start new interview");
       assert.ok(await page.getByRole("button", {name:"Start interview"}).isDisabled());
+      assert.ok(await page.locator("[name=narrate]").isChecked());
       await page.locator("input[type=file]").setInputFiles({
         name: "resume.txt",
         mimeType: "text/plain",
@@ -115,8 +116,9 @@ const assert = require("node:assert/strict");
       await page.fill("textarea", "I built a Redis cache for my Python project.");
       await click("Send introduction");
       await page.getByText(/You mentioned Python/).waitFor();
-      for (let i = 0; i < 17; i++) {
-        await page.getByText(new RegExp(i + 1 + " / 17")).waitFor();
+      const total = 12;
+      for (let i = 0; i < total; i++) {
+        await page.getByText(new RegExp(i + 1 + " / " + total)).waitFor();
         await page.waitForFunction(
           () =>
             window.spoken?.endsWith(document.querySelector("section h2")?.innerText),
@@ -166,7 +168,8 @@ const assert = require("node:assert/strict");
             .getByRole("button", { name: "Resume", exact: true })
             .click();
         }
-        if (i === 8 || i === 16) {
+        if (i === total / 2 - 1 || i === total - 1) {
+          assert.equal(await page.getByRole("button",{name:"Skip",exact:true}).count(),0);
           const code = page.locator(".cm-content");
           await code.focus();
           await page.keyboard.type("function solve(a){return 42;}");
@@ -181,12 +184,12 @@ const assert = require("node:assert/strict");
             () => document.documentElement.scrollWidth <= innerWidth,
           ),
         );
-        await click(i === 8 || i === 16 ? "Submit code" : "Submit answer");
+        await click(i === total / 2 - 1 || i === total - 1 ? "Submit code" : "Submit answer");
       }
       await page.getByText("Interview complete.").waitFor();
-      assert.equal(await page.locator("article").count(), 17);
-      assert.equal(await page.getByText("Answer feedback").count(), 17);
-      assert.equal(await page.locator(".breakdown a").count(), 17);
+      assert.equal(await page.locator("article").count(), total);
+      assert.equal(await page.getByText("Answer feedback").count(), total);
+      assert.equal(await page.locator(".breakdown a").count(), total);
       assert.match(await page.locator("#answer-0").innerText(), /QuotaLeaf/);
       assert.match(await page.locator("#answer-2").innerText(), /Redis/);
       await click("Dashboard");
