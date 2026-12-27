@@ -22,11 +22,16 @@ const assert = require("node:assert/strict");
       await page.addInitScript(() => {
         localStorage.hirVoice = "device";
         window.SpeechRecognition = class {
-          start() {}
+          start() {
+            window.captures = (window.captures || 0) + 1;
+            this.onstart();
+            setTimeout(() => this.stop(), 200);
+          }
           abort() {}
           stop() {
             setTimeout(() => {
-              const result = [{ transcript: "final spoken words" }];
+              if (!this.onresult) return;
+              const result = [{ transcript: "I built a Python cache with Redis." }];
               result.isFinal = true;
               this.onresult({ resultIndex: 0, results: [result] });
               this.onend();
@@ -86,7 +91,7 @@ const assert = require("node:assert/strict");
       await page.waitForFunction(() => window.preTrack.readyState === "ended");
       await click("Start new interview");
       assert.ok(await page.getByRole("button", {name:"Start interview"}).isDisabled());
-      assert.ok(await page.locator("[name=narrate]").isChecked());
+      assert.equal(await page.locator("[name=narrate]").count(),0);
       await page.locator("input[type=file]").setInputFiles({
         name: "resume.txt",
         mimeType: "text/plain",
@@ -113,8 +118,8 @@ const assert = require("node:assert/strict");
       await page.getByText(/Time left/).waitFor();
       await page.getByText(/Hello, I’m Saimaira/).waitFor();
       await page.waitForFunction(() => window.spoken?.includes("introduce yourself"));
-      await page.fill("textarea", "I built a Redis cache for my Python project.");
-      await click("Send introduction");
+      assert.equal(await page.locator(".studio textarea").count(),0);
+      assert.equal(await page.getByRole("button",{name:/Dictate|Start hands-free|Read aloud/}).count(),0);
       await page.getByText(/You mentioned Python/).waitFor();
       const total = 12;
       for (let i = 0; i < total; i++) {
@@ -141,26 +146,13 @@ const assert = require("node:assert/strict");
                 .querySelector("video")
                 .srcObject.getVideoTracks()[0]),
           );
-          await page.fill("textarea", "draft");
           await page.evaluate(() => window.cam.stop());
           await page.getByText("Reconnect camera").waitFor();
-          assert.equal(await page.locator("textarea").isVisible(), false);
+          assert.equal(await page.locator(".spoken-answer").isVisible(), false);
           await click("Reconnect camera");
-          await page.locator("textarea").waitFor();
-          assert.equal(await page.locator("textarea").inputValue(), "draft");
-          await page.fill("textarea", "");
-          await page.waitForFunction(() => window.cam.readyState === "ended");
-          await click("Read aloud");
-          assert.equal(
-            await page.evaluate(() => window.spoken),
-            (await page.locator(".welcome-reply").innerText()) + " " + (await page.locator("h2").innerText()),
-          );
-          await click("Dictate");
-          await click("Stop audio");
-          await page.waitForFunction(
-            () =>
-              document.querySelector("textarea").value === "final spoken words",
-          );
+          await page.locator(".spoken-answer").waitFor();
+          if (await page.locator(".controls").getByText("Resume").count())
+            await click("Resume");
         }
         if (i === 1) {
           await page.reload();
@@ -170,6 +162,7 @@ const assert = require("node:assert/strict");
         }
         if (i === total / 2 - 1 || i === total - 1) {
           assert.equal(await page.getByRole("button",{name:"Skip",exact:true}).count(),0);
+          const before = await page.evaluate(() => window.captures);
           const code = page.locator(".cm-content");
           await code.focus();
           await page.keyboard.type("function solve(a){return 42;}");
@@ -178,13 +171,17 @@ const assert = require("node:assert/strict");
           await page.getByLabel(/I agree to send/).check();
           await click("Run");
           await page.getByText(/0\/3 tests passed/).waitFor();
-        } else await page.fill("textarea", "A <b>test</b> answer");
+          assert.equal(await page.evaluate(() => window.captures),before);
+        } else {
+          await page.locator(".transcript").waitFor();
+          assert.equal(await page.locator(".studio textarea").count(),0);
+        }
         assert.ok(
           await page.evaluate(
             () => document.documentElement.scrollWidth <= innerWidth,
           ),
         );
-        await click(i === total / 2 - 1 || i === total - 1 ? "Submit code" : "Submit answer");
+        if (i === total/2 - 1 || i === total-1) await click("Submit code");
       }
       await page.getByText("Interview complete.").waitFor();
       assert.equal(await page.locator("article").count(), total);

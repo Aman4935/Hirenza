@@ -691,7 +691,7 @@ def active_question(sid, name, index, kind):
         data[counter] = data.get(counter, 0) + 1
         if data[counter] > (6 if kind == "recording" else 30):
             raise HTTPException(
-                429, "Voice retry limit reached for this question. Type your answer."
+                429, "Voice retry limit reached for this question."
             )
         row = c.execute(
             sessions.update()

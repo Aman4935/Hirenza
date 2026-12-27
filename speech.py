@@ -40,7 +40,7 @@ def request(endpoint, **kwargs):
     secret = key()
     if not secret:
         raise HTTPException(
-            503, "Groq voice is unavailable. Use device speech or type."
+            503, "Groq voice is unavailable. Use built-in neural or device speech."
         )
     try:
         response = httpx.post(

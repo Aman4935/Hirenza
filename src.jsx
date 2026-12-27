@@ -216,8 +216,8 @@ function App() {
                   "Yes. Check your camera on the dashboard first. Video stays on your device. If you disconnect, the questions lock while the timer continues.",
                 ],
                 [
-                  "Can I answer without a microphone?",
-                  "Yes. Type your answers or use dictation. Cloud voice sends prompts and recorded answers to Groq for speech and transcription.",
+                  "When does the microphone turn on?",
+                  "Five seconds after Saimaira finishes each spoken question. Allow microphone access when prompted. Coding tasks use the editor and leave the mic off.",
                 ],
                 [
                   "How is my score calculated?",
@@ -1258,7 +1258,6 @@ function Dashboard({
             const role = e.target.roleField.value,
               level = e.target.level.value,
               focus = e.target.focusTopic.value;
-            localStorage.hirNarrate = e.target.narrate.checked ? "yes" : "no";
             if (!uploadId || !resume.trim()) return;
             run(async () => {
               await enter("interviews", {role, ai, resume, upload_id: uploadId, level, focus});
@@ -1298,15 +1297,8 @@ function Dashboard({
               placeholder="e.g. REST API design and caching"
             />
           </label>
-          <label>
-            <input
-              name="narrate"
-              type="checkbox"
-              defaultChecked
-            />{" "}
-            Automatically read every question, including coding tasks, aloud{" "}
-            {user.voice ? "via Groq (shares prompts)" : ""}
-          </label>
+          <p><strong>Voice interview</strong> · Saimaira reads each question. Your microphone opens automatically five seconds later, except during coding. Allow microphone access when prompted. Responses are transcribed and submitted after a five-second review.</p>
+          <p>{user.voice ? "Groq may process question text and recordings for speech and transcription." : "Your browser may send audio to its speech recognition service."} Use headphones. Press Escape to pause.</p>
           <p>Local neural speech for custom questions may download about 90 MB on first use.</p>
           <div className="resume-box">
             <label>
@@ -1600,7 +1592,6 @@ function Performance({ scored, go }) {
   );
 }
 function Interview(props) {
-  const [auto, changeAuto] = useState(localStorage.hirNarrate !== "no");
   const [speed, rate] = useState(Number(localStorage.hirRate) || 1);
   const { camera, session: s, setSession, run, busy } = props;
   const preview = useRef(null);
@@ -1690,18 +1681,6 @@ function Interview(props) {
       <div className="toolbar">
         <small>● Interview room</small>
         <label>
-          <input
-            type="checkbox"
-            checked={auto}
-            onChange={(e) => {
-              const on = e.target.checked;
-              localStorage.hirNarrate = on ? "yes" : "no";
-              changeAuto(on);
-            }}
-          />{" "}
-          Auto-read
-        </label>
-        <label>
           Speed{" "}
           <select
             aria-label="Voice speed"
@@ -1750,7 +1729,7 @@ function Interview(props) {
         </div>
       </div>
       )}
-      <InterviewTurn {...props} {...{ auto, speed, connected, canSubmit }}>
+      <InterviewTurn {...props} {...{ speed, connected, canSubmit }}>
         <div className={connected ? "camera inset" : "camera reconnect"}>
           <video
             playsInline
@@ -1790,7 +1769,6 @@ function InterviewTurn({
   run,
   busy,
   setSession,
-  auto,
   speed,
   user,
 }) {
@@ -1813,11 +1791,10 @@ function InterviewTurn({
         : user.voice && localStorage.hirVoice !== "local"
           ? (localStorage.hirVoice === "troy" ? "troy" : "hannah")
           : "local",
-    ),
-    [hands, setHands] = useState(false);
+    );
   const [notice, setNotice] = useState("");
-  const handsRef = useRef(false),
-    job = useRef(null),
+  const [paused, setPaused] = useState(false);
+  const job = useRef(null),
     context = useRef(null),
     meter = useRef(0),
     finish = useRef(null),
@@ -1826,6 +1803,7 @@ function InterviewTurn({
   draft.current = text;
   const url = "/api/interviews/" + s.id;
   const cloud = user.voice && speaker !== "device";
+  const useWhisper = user.voice && (speaker !== "device" || !Speech);
   const bar = useRef(null);
   useEffect(() => {
     if (!bar.current) return;
@@ -1835,10 +1813,6 @@ function InterviewTurn({
     }, 60);
     return () => clearInterval(id);
   }, []);
-  function switchHands(on) {
-    handsRef.current = on;
-    setHands(on);
-  }
   function cancel() {
     job.current?.abort();
     job.current = null;
@@ -1847,11 +1821,13 @@ function InterviewTurn({
     meter.word = null;
   }
   function pause() {
-    switchHands(false);
     stop();
+    setNotice("");
+    setPaused(true);
   }
   function startJob() {
     stop();
+    setPaused(false);
     setHint("");
     const ctrl = new AbortController();
     job.current = ctrl;
@@ -1878,16 +1854,45 @@ function InterviewTurn({
           }),
         );
       } catch (error) {
-        switchHands(false);
+        setPaused(true);
         throw error;
       }
     });
   }
+  function countdown(label, done) {
+    clearTimeout(timer.current);
+    const deadline = performance.now() + 5000;
+    const tick = () => {
+      if (document.hidden || !canSubmit()) return pause();
+      const remaining = deadline - performance.now();
+      if (remaining <= 0) return done();
+      setMode(label + " in " + Math.ceil(remaining / 1000) + "s");
+      timer.current = setTimeout(tick, Math.min(1000, Math.ceil(remaining)));
+    };
+    tick();
+  }
   function afterSpeech() {
+    setNotice("");
     setMode("");
-    if (!q.code && handsRef.current && !draft.current && !document.hidden) {
-      timer.current = setTimeout(() => capture(true), 450);
+    if (!q.code) countdown("Mic", capture);
+  }
+  function review(value) {
+    const transcript = value.trim();
+    if (!transcript || transcript.length > 12000) {
+      pause();
+      setHint(transcript ? "Please give a shorter answer." : "No speech detected. Check your microphone.");
+      return;
     }
+    setText(transcript);
+    draft.current = transcript;
+    countdown("Sending", () => submit(transcript));
+  }
+  function resumeTurn() {
+    if (document.hidden || !canSubmit()) return;
+    if (draft.current && !q.code) {
+      setPaused(false);
+      review(draft.current);
+    } else read();
   }
   async function read() {
     const signal = startJob();
@@ -1943,52 +1948,21 @@ function InterviewTurn({
       }
     }
   }
-  async function capture(automatic = false) {
+  async function capture() {
+    if (q.code || document.hidden || !canSubmit()) return pause();
     const signal = startJob();
-    if (!automatic) switchHands(false);
+    if (!useWhisper) return listen();
     try {
       const transcript = await record({
-        url,
-        index,
-        ctx: contextForVoice(),
-        signal,
-        meter,
-        mode: setMode,
-        finish,
+        url, index, ctx: contextForVoice(), signal, meter, mode: setMode, finish,
       });
-      if (signal.aborted) return;
-      const value = (draft.current + " " + transcript).trim();
-      setText(value);
-      setMode("");
-      if (value.length > 12000) {
-        switchHands(false);
-        setHint("Shorten this answer to 12,000 characters before submitting.");
-        return;
-      }
-      if (!automatic || !handsRef.current) return;
-      let left = 5;
-      const countdown = () => {
-        if (signal.aborted || !handsRef.current) return;
-        if (document.hidden) {
-          pause();
-          return;
-        }
-        if (left === 0) {
-          submit(value);
-          return;
-        }
-        setMode("Sending in " + left-- + "s");
-        timer.current = setTimeout(countdown, 1000);
-      };
-      countdown();
+      if (!signal.aborted) review(transcript);
     } catch (e) {
       if (signal.aborted) return;
       pause();
-      setHint(
-        e.name === "NotAllowedError"
-          ? "Allow microphone access in browser settings or type instead."
-          : e.message + " You can type or use device dictation.",
-      );
+      setHint(e.name === "NotAllowedError"
+        ? "Allow microphone access in browser settings, then resume."
+        : e.message);
     }
   }
   useEffect(() => {
@@ -2016,7 +1990,7 @@ function InterviewTurn({
     }
     const rec = recognition.current;
     if (rec) {
-      rec.onresult = rec.onend = rec.onerror = null;
+      rec.onstart = rec.onresult = rec.onend = rec.onerror = null;
       rec.abort();
       recognition.current = null;
     }
@@ -2028,22 +2002,18 @@ function InterviewTurn({
     setHint("");
     setNotice("");
     clips.current.clear();
-    if (q.code) switchHands(false);
+    setPaused(false);
     return () => stop();
   }, [index]);
   useEffect(() => {
-    if (!connected) {
-      pause();
-    } else if (auto || handsRef.current) {
-      if (!job.current && !playback.current && !recognition.current && !draft.current) read();
-    } else if (["Speaking", "Preparing voice"].includes(mode)) {
-      stop();
-    }
-  }, [connected, index, auto]);
+    if (!connected || document.hidden) pause();
+    else if (!draft.current) read();
+    else setPaused(true);
+  }, [connected, index]);
   function deviceSpeech() {
     if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
       pause();
-      setHint("Speech playback unavailable. Read the prompt on screen.");
+      setHint("Speech playback unavailable. Choose another voice and resume.");
       return;
     }
     const voice = new SpeechSynthesisUtterance(spoken);
@@ -2079,10 +2049,9 @@ function InterviewTurn({
     voice.onerror = () => {
       meter.current = 0;
       meter.word = null;
-      switchHands(false);
-      setMode("");
+      pause();
       setHint(
-        "Audio unavailable. Check your device’s English speech voices or read the prompt on screen.",
+        "Audio unavailable. Check your sound settings and resume.",
       );
     };
     setMode("Speaking");
@@ -2092,73 +2061,58 @@ function InterviewTurn({
       voice.onerror();
     }
   }
-  function finishVoice() {
-    if (finish.current) {
-      finish.current();
-      return;
-    }
-    if (!recognition.current) {
-      pause();
-      return;
-    }
-    const rec = recognition.current;
-    if (!rec) {
-      stop();
-      return;
-    }
-    setMode("Finishing");
-    timer.current = setTimeout(() => {
-      stop();
-      setHint("Dictation timed out. Review the last words before submitting.");
-    }, 8000);
-    try {
-      rec.stop();
-    } catch {
-      stop();
-      setHint("Dictation stopped. Review your answer.");
-    }
-  }
   function listen() {
-    pause();
-    setHint("");
-    const rec = (recognition.current = new Speech());
-    rec.lang = "en-IN";
-    rec.continuous = true;
-    rec.onresult = (e) => {
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        const words = e.results[i][0].transcript;
-        if (e.results[i].isFinal)
-          setText((t) => (t + " " + words).trim().slice(0, 12000));
-      }
-    };
-    const ended = () => {
-      clearTimeout(timer.current);
-      recognition.current = null;
-      setMode("");
-    };
-    rec.onerror = (e) => {
-      const messages = {
-        "not-allowed":
-          "Microphone access blocked. Allow it in browser settings or type instead.",
-        "audio-capture": "No microphone detected. Connect one or type instead.",
-        "no-speech": "No speech detected. Try dictating again or type instead.",
-        network:
-          "The browser speech service is unavailable. Try again or type instead.",
-      };
-      setHint(
-        messages[e.error] ||
-          "Dictation unavailable. Try another browser or type instead.",
-      );
-      rec.onend = null;
-      ended();
-    };
-    rec.onend = ended;
+    if (!Speech) {
+      pause();
+      setHint("This browser has no speech recognition. Use a supported browser or enable Groq Whisper.");
+      return;
+    }
     try {
+      const rec = recognition.current = new Speech();
+      rec.lang = "en-IN";
+      rec.continuous = true;
+      rec.interimResults = true;
+      let words = "";
+      const finishListening = () => {
+        if (recognition.current !== rec) return;
+        clearTimeout(timer.current);
+        setMode("Finishing");
+        timer.current = setTimeout(() => {
+          pause();
+          setHint("No response from the microphone. Please try again.");
+        }, 8000);
+        try { rec.stop(); } catch { pause(); }
+      };
+      rec.onstart = () => {
+        if (recognition.current !== rec) return;
+        setMode("Listening");
+        timer.current = setTimeout(finishListening, 12000);
+      };
+      rec.onresult = (event) => {
+        if (recognition.current !== rec) return;
+        words = Array.from(event.results, result => result[0].transcript).join(" ");
+        setText(words);
+        clearTimeout(timer.current);
+        timer.current = setTimeout(finishListening, 2300);
+      };
+      rec.onend = () => {
+        if (recognition.current !== rec) return;
+        clearTimeout(timer.current);
+        recognition.current = null;
+        review(words);
+      };
+      rec.onerror = (event) => {
+        if (recognition.current !== rec) return;
+        pause();
+        setHint(event.error === "not-allowed"
+          ? "Allow microphone access in browser settings, then resume."
+          : "Speech recognition failed. Check your microphone and connection.");
+      };
+      setMode("Opening mic");
       rec.start();
-      setMode("Listening");
     } catch {
-      stop();
-      setHint("Please type your answer.");
+      pause();
+      setHint("Microphone unavailable. Check browser permissions.");
     }
   }
   return (
@@ -2175,7 +2129,7 @@ function InterviewTurn({
               Saimaira’s voice
               <select
                 value={speaker}
-                disabled={!!mode || busy || hands}
+                disabled={!!mode || busy}
                 onChange={(e) => {
                   setSpeaker(e.target.value);
                   blockedVoice.current = false;
@@ -2193,75 +2147,30 @@ function InterviewTurn({
                 <option value="device">Device voice</option>
               </select>
             </label>
-            {cloud && (
-              <p>
-                {speaker === "local"
-                  ? "Built-in speech is local. Dictation and hands-free mode send recorded answers to Groq for Whisper."
-                  : "Groq receives question text for speech and recorded answers for Whisper."}{" "}
-                Hirenza saves only submitted text. Hands-free submits after 2.3
-                seconds of silence and a 5-second review. Use headphones.
-              </p>
-            )}
-            {cloud && !q.code && (
-              <button
-                disabled={busy || (!hands && !!text.trim())}
-                onClick={() => {
-                  if (hands) {
-                    pause();
-                    return;
-                  }
-                  switchHands(true);
-                  read();
-                }}
-              >
-                {hands ? "Pause hands-free" : "Start hands-free"}
-              </button>
-            )}
           </div>
           <nav className="controls" aria-label="Interview audio">
-            {mode ? (
-              <button
-                className="quiet"
-                disabled={mode === "Finishing"}
-                onClick={finishVoice}
-              >
-                {mode.startsWith("Sending")
-                  ? "Keep editing"
-                  : mode === "Finishing"
-                    ? "Finishing transcript…"
-                    : mode === "Listening" && cloud
-                      ? "Finish answer"
-                      : "Stop audio"}
+            {(mode || paused) && (
+              <button className="quiet" disabled={busy} onClick={paused ? resumeTurn : pause}>
+                {paused ? "Resume" : "Pause"}
               </button>
-            ) : (
-              <>
-                <button disabled={busy} className="quiet" onClick={read}>
-                  <Volume2 size={17} /> Read aloud
-                </button>
-                {!q.code && (cloud || Speech) && (
-                  <button
-                    disabled={busy}
-                    className="quiet"
-                    onClick={() => (cloud ? capture(false) : listen())}
-                  >
-                    <Mic size={17} /> Dictate
-                  </button>
-                )}
-              </>
+            )}
+            {!q.code && text && (paused || mode.startsWith("Sending")) && (
+              <button className="quiet" disabled={busy} onClick={() => {
+                stop();
+                setPaused(false);
+                setText("");
+                draft.current = "";
+                countdown("Mic", capture);
+              }}>Re-record</button>
             )}
           </nav>
           <p role="status">
-            {notice}{" "}
-            {hint ||
-              (mode === "Listening" && cloud
-                ? "Listening for up to 2 minutes. Press Escape to cancel."
-                : mode.startsWith("Sending")
-                  ? mode + " · Type to cancel."
-                  : cloud
-                    ? (q.code ? "Read the task aloud or work directly in the editor." : hands ? "Hands-free is on. Press Escape to pause." : "Dictate to review manually, or start hands-free for automatic turns.")
-                    : Speech
-                      ? "Your browser may send speech to its voice service. Review the transcript before submitting."
-                      : "Dictation unavailable in this browser.")}
+            {hint || notice || (paused ? "Paused · Microphone off" :
+              q.code ? "Microphone off during coding." :
+              mode === "Listening" ? "Listening now. Pause for 2.3 seconds to finish." :
+              mode.startsWith("Sending") ? "Review your transcript before it is sent." :
+              mode.startsWith("Mic") ? "Wait for Listening before you speak." :
+              "Your microphone will open five seconds after the question.")}
           </p>
         </div>
       </div>
@@ -2312,42 +2221,13 @@ function InterviewTurn({
             {q.code ? (
               <CodeEditor prompt={q.prompt} role={s.role} onChange={setText} />
             ) : (
-              <textarea
-                className="answer"
-                spellCheck={!q.code}
-                aria-label="Answer"
-                maxLength={12000}
-                value={text}
-                onChange={(e) => {
-                  if (hands || job.current) pause();
-                  setText(e.target.value);
-                }}
-                placeholder={intro ? "Hi Saimaira, I’m…" : "Your answer…"}
-              />
+              <div className="spoken-answer" data-active={mode === "Listening"}>
+                <Mic size={22} />
+                <strong aria-live="polite">{paused ? "Paused" : mode || "Microphone off"}</strong>
+                {text && <p className="transcript">{text}</p>}
+              </div>
             )}
-            <p>
-              {q.code
-                ? text.length + " / 12000 characters"
-                : (text.trim() ? text.trim().split(/\s+/).length : 0) +
-                  " words"}{" "}
-              · {intro ? "Your introduction is unscored and won’t be saved in the report." : "Only submitted answers are saved."}
-            </p>
-            <button
-              disabled={
-                !text.trim() ||
-                text.length > 12000 ||
-                busy ||
-                [
-                  "Listening",
-                  "Opening mic",
-                  "Finishing",
-                  "Transcribing",
-                ].includes(mode)
-              }
-              onClick={() => submit(text)}
-            >
-              {intro ? "Send introduction" : index + 1 === s.total ? "Finish & review" : "Submit answer"} →
-            </button>
+            {q.code && <button disabled={!text.trim() || busy} onClick={() => submit(text)}>Submit code →</button>}
           </>
         )}
       </section>

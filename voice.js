@@ -56,7 +56,7 @@ async function post(url, body, signal) {
     throw Error(
       typeof failure?.detail === "string"
         ? failure.detail
-        : "Speech unavailable. Retry or type instead.",
+        : "Speech unavailable. Check your connection and resume.",
     );
   }
   return response;
@@ -74,7 +74,7 @@ export async function narrate({
   cache,
 }) {
   await ctx.resume();
-  if (ctx.state !== "running") throw Error("Tap Read aloud to enable sound.");
+  if (ctx.state !== "running") throw Error("Resume to enable sound.");
   async function prepare(part) {
     signal.throwIfAborted();
     const id = [url, index, voice, part].join(":");
@@ -205,7 +205,7 @@ async function play({ ctx, buffer, speed, meter, signal, mode }) {
 export async function record({ ctx, url, index, signal, meter, mode, finish }) {
   await ctx.resume();
   if (ctx.state !== "running")
-    throw Error("Tap Dictate to enable the microphone.");
+    throw Error("Resume to enable the microphone.");
   signal.throwIfAborted();
   mode("Opening mic");
   const stream = await navigator.mediaDevices.getUserMedia({
@@ -237,7 +237,7 @@ export async function record({ ctx, url, index, signal, meter, mode, finish }) {
       "audio/ogg;codecs=opus",
     ].find((t) => MediaRecorder.isTypeSupported(t));
     if (!type)
-      throw Error("No supported recording format. Use device dictation.");
+      throw Error("No supported recording format. Use a browser with audio recording support.");
     const recorder = new MediaRecorder(stream, {
       mimeType: type,
       audioBitsPerSecond: 64000,

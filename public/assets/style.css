@@ -2948,3 +2948,29 @@ body:has(#access[open]) { overflow: hidden; }
   font-weight: 500;
   line-height: 1.5;
 }
+.spoken-answer {
+  margin-top: 22px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 20px;
+  color: var(--accent);
+  background: var(--tint);
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  font-size: 18px;
+}
+.spoken-answer[data-active="true"] {
+  border-color: #4589ff;
+  box-shadow: 0 0 0 4px #3578ff24;
+}
+.spoken-answer .transcript {
+  flex-basis: 100%;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 32vh;
+  overflow: auto;
+  margin: 0;
+}

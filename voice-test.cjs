@@ -38,7 +38,7 @@ fs.writeFileSync(audio, wav);
   });
   try {
     const p = await browser.newPage();
-    p.setDefaultTimeout(80000);
+    p.setDefaultTimeout(150000);
     p.on("pageerror", (e) => console.log("Page error", e.message));
     p.on("response", (r) => console.log(r.status(), r.url().split("/").pop()));
     await p.addInitScript(() => {
@@ -47,14 +47,20 @@ fs.writeFileSync(audio, wav);
       );
       window.lines = [];
       window.trackLog = [];
+      window.delays = [];
       navigator.mediaDevices.getUserMedia = async (cfg) => {
+        if (cfg.audio) window.delays.push(performance.now()-window.speechEnded);
         const stream = await orig(cfg);
         if (cfg.audio) window.trackLog.push(stream.getAudioTracks()[0]);
         return stream;
       };
       const obs = new MutationObserver(() => {
         const m = document.querySelector(".status")?.textContent?.trim();
-        if (m && m !== window.lines.at(-1)) window.lines.push(m);
+        if (m && m !== window.lines.at(-1)) {
+          if (m.startsWith("Mic in") && window.lines.at(-1) === "Speaking")
+            window.speechEnded = performance.now();
+          window.lines.push(m);
+        }
         if (
           m === "Speaking" &&
           window.trackLog.some((t) => t.readyState === "live")
@@ -91,9 +97,8 @@ fs.writeFileSync(audio, wav);
     await click("Start new interview");
     await p.locator("input[type=file]").setInputFiles({name:"qa.txt",mimeType:"text/plain",buffer:Buffer.from("Built a booking service using Python.")});
     await p.getByText(/Text extracted/).waitFor();
-    await p.uncheck("[name=narrate]");
     await click("Start interview");
-    await click("Start hands-free");
+    assert.equal(await p.getByRole("button",{name:/Dictate|Start hands-free|Read aloud/}).count(),0);
     try {
       await p.waitForFunction(() =>
         document.querySelector(".status")?.textContent.includes("Speaking"),
@@ -110,12 +115,16 @@ fs.writeFileSync(audio, wav);
       await p.waitForFunction(() =>
         document.querySelector(".status")?.textContent.includes("Sending"),
       );
-      console.log("review:", await p.locator("textarea").inputValue());
+      assert.equal(await p.locator(".studio textarea").count(),0);
+      console.log("review:", await p.locator(".transcript").innerText());
       await p.getByText(/1 \/ 10/).waitFor();
       await p.waitForFunction(() =>
         document.querySelector(".status")?.textContent.includes("Listening"),
       );
-      await click("Pause hands-free");
+      await click("Pause");
+      const delays = await p.evaluate(() => window.delays);
+      console.log("Delay in milliseconds", delays);
+      assert.ok(delays.length === 2 && delays.every(d => d >= 4900 && d < 6100));
       await p.waitForFunction(
         () =>
           window.trackLog.length >= 2 &&
