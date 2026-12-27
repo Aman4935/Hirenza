@@ -2,7 +2,7 @@ FROM node:24-bookworm-slim AS frontend
 WORKDIR /build
 COPY package*.json ./
 RUN npm ci --no-audit --no-fund
-COPY src.jsx Guide.jsx voice.js prepare-avatar.cjs prepare-voice.cjs Interviewer.jsx ./
+COPY src.jsx Guide.jsx voice.js prepare-avatar.cjs prepare-voice.cjs prepare-monitor.cjs Interviewer.jsx Proctor.jsx ./
 COPY public public
 RUN npm run build
 

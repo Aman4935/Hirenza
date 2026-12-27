@@ -13,8 +13,31 @@ const crypto=require("node:crypto");
  let created=false;
  const click=name=>p.getByRole("button",{name}).first().click();
  p.on("pageerror",e=>console.error(e));
- p.on("response",r=>{if(r.url().includes("tab-exit")||r.url().includes("face."))console.log(r.status(),r.url())});
+ p.on("response",r=>{if(r.url().includes("/warning")||r.url().includes("face."))console.log(r.status(),r.url())});
  try{
+  const samples=[process.env.PHONE_SAMPLE,process.env.FACE_SAMPLE,process.env.AWAY_SAMPLE];
+  const simulate=samples.every(Boolean);
+  if(simulate) await p.addInitScript(images=>{
+    const original=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia=async cfg=>{
+      if(!cfg.video)return original(cfg);
+      const c=document.createElement("canvas");
+      c.width=320;c.height=240;
+      const ctx=c.getContext("2d");
+      window.showSample=async index=>{
+        const image=new Image();
+        image.src="data:image/jpeg;base64,"+images[index];
+        await image.decode();
+        const ratio=Math.min(320/image.width,240/image.height),w=image.width*ratio,h=image.height*ratio;
+        const draw=()=>{ctx.clearRect(0,0,320,240);ctx.drawImage(image,(320-w)/2,(240-h)/2,w,h);};
+        clearInterval(window.drawTimer);
+        draw();
+        window.drawTimer=setInterval(draw,200);
+      };
+      await window.showSample(0);
+      return c.captureStream(5);
+    };
+  },samples.map(f=>require("node:fs").readFileSync(f).toString("base64")));
   await p.goto(live||"http://127.0.0.1:8000");
   if(process.env.FACE_SAMPLE){
     const png=require("node:fs").readFileSync(process.env.FACE_SAMPLE).toString("base64");
@@ -56,22 +79,32 @@ const crypto=require("node:crypto");
   await p.locator(".monitor").waitFor();
   assert.ok(await p.evaluate(()=>["copy","paste","cut","drop","contextmenu"].every(type=>!document.body.dispatchEvent(new Event(type,{bubbles:true,cancelable:true})))));
   await p.locator(".monitor").getByText(/Clipboard/).waitFor();
-  await p.locator(".monitor").filter({hasText:"No face detected"}).waitFor();
-  console.log("Clipboard and missing-face warnings OK");
+  await p.locator(".monitor").getByText(simulate?/Warning 1 of 3 · Mobile phone/:/Warning 1 of 3 · No face/).waitFor();
+  console.log("Clipboard and first camera warning OK");
+  if(simulate){
+    await p.waitForTimeout(4200);
+    await p.evaluate(()=>window.showSample(1));
+    await p.locator(".monitor").filter({hasText:"checks active"}).waitFor();
+    await p.waitForTimeout(5200);
+    await p.evaluate(()=>window.showSample(2));
+    await p.locator(".monitor").getByText(/Warning 2 of 3 · Looking away/).waitFor();
+    console.log("Incident reset and looking-away warning OK");
+  }
   const visible=hidden=>p.evaluate(hidden=>{
     Object.defineProperty(document,"hidden",{configurable:true,value:hidden});
     document.dispatchEvent(new Event("visibilitychange"));
   },hidden);
-  for(let i=0;i<2;i++){
-    const result=p.waitForResponse(r=>r.url().endsWith("/tab-exit"));
+  for(let i=simulate?1:0;i<2;i++){
+    const result=p.waitForResponse(r=>r.url().endsWith("/warning"));
     await visible(true);
     await visible(true);
     const response=await result;
-    assert.deepEqual(await response.json(),{count:i+1,closed:i===1});
+    assert.deepEqual(await response.json(),{count:i+2,closed:i===1});
     await visible(false);
-    if(i===0)await p.locator(".monitor").getByText(/Final warning/).waitFor();
+    if(i===0)await p.locator(".monitor").getByText(/Warning 2 of 3/).waitFor();
   }
   await p.getByText(/cannot be resumed/).waitFor();
+  assert.equal(await p.getByText(/^Warning [123] ·/).count(),3);
   assert.equal(await p.locator(".studio").count(),0);
   assert.ok(await p.evaluate(()=>document.body.dispatchEvent(new Event("paste",{bubbles:true,cancelable:true}))));
   console.log("Warning, termination and cleanup OK");

@@ -1,18 +1,33 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
+
+export const reasons = {
+  tab: "Left the interview tab",
+  phone: "Mobile phone detected",
+  away: "Looking away from the screen",
+  missing: "No face detected",
+  multiple: "Multiple faces detected"
+};
 
 export function useProctor(session, enabled, setSession) {
   const key = "hirenza-exits-" + session.id;
   const [count, setCount] = useState(session.tab_exits?.length || 0);
+  const notify = useRef(null);
+  const [reason,setReason] = useState(session.tab_exits?.at(-1)?.kind || "tab");
   const [blocked, setBlocked] = useState(false);
   const [offline, setOffline] = useState(false);
   useEffect(() => {
     if (!enabled) return;
     let alive = true, retry, timer, hidden = false;
     const events = new Set((session.tab_exits || []).map(e=>e.id));
-    const pending = new Set();
+    const pending = new Map();
     try {
-      for (const id of JSON.parse(localStorage.getItem(key) || "[]"))
-        if (/^[a-f0-9]{32}$/.test(id) && !events.has(id)) pending.add(id);
+      for (const entry of JSON.parse(localStorage.getItem(key) || "[]")) {
+        const [id,kind] = typeof entry==="string" ? [entry,"tab"] : entry;
+        if (/^[a-f0-9]{32}$/.test(id) && !events.has(id) && Object.hasOwn(reasons,kind)) {
+          pending.set(id,kind);
+          setReason(kind);
+        }
+      }
     } catch {}
     function save() {
       try {
@@ -23,9 +38,9 @@ export function useProctor(session, enabled, setSession) {
     const url = "/api/interviews/" + session.id;
     async function deliver(id) {
       try {
-        const res = await fetch(url+"/tab-exit", {
+        const res = await fetch(url+"/warning", {
           method:"POST", headers:{"X-Hirenza":"1","Content-Type":"application/json"},
-          body:JSON.stringify({event_id:id}), keepalive:true, signal:AbortSignal.timeout(12000)
+          body:JSON.stringify({event_id:id,kind:pending.get(id)}), keepalive:true, signal:AbortSignal.timeout(12000)
         });
         if (!res.ok) throw Error();
         const result = await res.json();
@@ -46,22 +61,27 @@ export function useProctor(session, enabled, setSession) {
         if (alive) {
           setOffline(true);
           clearTimeout(retry);
-          retry = setTimeout(()=>pending.forEach(deliver),4000);
+          retry = setTimeout(()=>[...pending.keys()].forEach(deliver),4000);
         }
       }
     }
     save();
     setCount(events.size+pending.size);
-    pending.forEach(deliver);
+    [...pending.keys()].forEach(deliver);
+    notify.current=kind=>{
+      if (!alive || events.size+pending.size>=3) return;
+      const id=crypto.randomUUID().replaceAll("-","");
+      pending.set(id,kind);
+      setReason(kind);
+      save();
+      setCount(n=>Math.max(n,events.size+pending.size));
+      deliver(id);
+    };
     function visibility() {
       if (!document.hidden) { hidden=false; return; }
-      if (hidden || events.size+pending.size>=2) return;
+      if (hidden) return;
       hidden=true;
-      const id=crypto.randomUUID().replaceAll("-","");
-      pending.add(id);
-      save();
-      setCount(events.size+pending.size);
-      deliver(id);
+      notify.current("tab");
     }
     function restrict(e) {
       if (e.type==="keydown" && !((e.ctrlKey || e.metaKey) && ["c","v","x","insert"].includes(e.key.toLowerCase())) &&
@@ -85,11 +105,13 @@ export function useProctor(session, enabled, setSession) {
       document.removeEventListener("visibilitychange",visibility);
     };
   },[key,enabled]);
-  return {count,blocked,offline};
+  return {count,blocked,offline,notify,reason};
 }
 
 export function Monitoring({preview,connected,guard}) {
   const [status,setStatus]=useState("Starting face check…");
+  const incident=useRef(false);
+  const [limited,setLimited]=useState(false);
   const [attempt,retry]=useState(0);
   useEffect(()=>{
     if (!connected) return;
@@ -105,6 +127,11 @@ export function Monitoring({preview,connected,guard}) {
       worker?.terminate();
     };
     function fail(){
+      if (!limited && !stopped) {
+        stop();
+        setLimited(true);
+        return;
+      }
       stop();
       setStatus("Face check unavailable");
     }
@@ -116,7 +143,10 @@ export function Monitoring({preview,connected,guard}) {
         return;
       }
       try {
-        ctx.drawImage(video,0,0,320,240);
+        const ratio=Math.min(320/video.videoWidth,240/video.videoHeight);
+        const width=video.videoWidth*ratio, height=video.videoHeight*ratio;
+        ctx.clearRect(0,0,320,240);
+        ctx.drawImage(video,(320-width)/2,(240-height)/2,width,height);
         const pixels=ctx.getImageData(0,0,320,240).data;
         worker.postMessage(pixels,[pixels.buffer]);
         timeout=setTimeout(fail,12000);
@@ -124,30 +154,45 @@ export function Monitoring({preview,connected,guard}) {
     }
     setStatus("Starting face check…");
     try {
-      worker=new Worker("/assets/face-worker.js");
-      timeout=setTimeout(fail,45000);
+      worker=new Worker(limited ? "/assets/face-worker.js" : "/assets/vision-worker.js");
+      timeout=setTimeout(fail,65000);
       worker.onerror=fail;
       worker.onmessage=({data})=>{
         if (stopped) return;
         clearTimeout(timeout);
         if (data==="error") return fail();
         if (data==="ready") return sample();
-        streak=data===previous ? streak+1 : 1;
-        previous=data;
-        if (data===1) setStatus("One face visible");
-        else if (streak>=4) setStatus(data===0 ? "No face detected. Center your face and check lighting." : "Multiple faces detected. Please sit alone.");
-        else setStatus("Checking framing…");
+        if(document.hidden) { streak=0; return sample(); }
+        const {count,phone,away}=typeof data==="number" ? {count:data} : data;
+        const kind=phone ? "phone" : count===0 ? "missing" : count>1 ? "multiple" : away ? "away" : null;
+        streak=kind===previous ? streak+1 : 1;
+        previous=kind;
+        if(!kind){
+          if(streak>=3) incident.current=false;
+          setStatus(limited ? "One face visible" : "Face, attention and phone checks active");
+        } else {
+          const threshold=kind==="phone" ? 3 : kind==="multiple" ? 4 : 6;
+          if(streak>=threshold && !incident.current) {
+            incident.current=true;
+            guard.notify.current?.(kind);
+          }
+          setStatus(reasons[kind]+". "+({
+            missing:"Center your face and check lighting.",multiple:"Please sit alone.",
+            away:"Please face the screen.",phone:"Move your phone out of view."
+          })[kind]);
+        }
         timer=setTimeout(sample,1100);
       };
     } catch { fail(); }
     return stop;
-  },[connected,attempt]);
-  const warning = /^(No face|Multiple faces|Face check unavailable)/.test(status);
+  },[connected,attempt,limited]);
+  const warning = /^(No face|Multiple faces|Looking away|Mobile phone|Face check unavailable)/.test(status);
   return <aside className="monitor" aria-live="polite">
-    <div><b>Proctoring</b> · {connected ? warning ? <strong role="alert">Warning · {status}</strong> : status : "Camera disconnected"} · Video stays on this device
+    <div><b>Proctoring</b> · {connected ? warning ? <strong role="alert">Attention · {status}</strong> : status : "Camera disconnected"} · Video stays on this device
     {connected && status==="Face check unavailable" && <button type="button" onClick={()=>retry(n=>n+1)}>Retry face check</button>}</div>
-    {guard.count>0 && <strong role="alert">Final warning · You left the interview tab. Leaving again ends this interview.</strong>}
+    {limited && <strong>Phone and attention checks unavailable. <button type="button" onClick={()=>setLimited(false)}>Retry AI checks</button></strong>}
+    {guard.count>0 && <strong role="alert">Warning {guard.count} of 3 · {reasons[guard.reason]}. {guard.count===2 ? "The next warning ends this interview." : "The third warning ends this interview."}</strong>}
     {guard.blocked && <strong role="alert">Clipboard, drag and drop, and right-click are disabled during the interview.</strong>}
-    {guard.offline && <strong>Saving tab warning · Reconnecting…</strong>}
+    {guard.offline && <strong>Saving warning · Reconnecting…</strong>}
   </aside>;
 }

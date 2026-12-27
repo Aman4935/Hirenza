@@ -1,4 +1,4 @@
-import { Monitoring, useProctor } from "./Proctor";
+import { Monitoring, useProctor, reasons } from "./Proctor";
 import {
   Search,
   X,
@@ -1298,7 +1298,7 @@ function Dashboard({
               placeholder="e.g. REST API design and caching"
             />
           </label>
-          <p><strong>Voice interview</strong> · Saimaira reads each question. Your microphone opens automatically five seconds later, except during coding. The first tab switch or minimize gives a final warning. The second ends the interview, even while paused. Allow microphone access when prompted. Responses are transcribed and submitted after a five-second review.</p>
+          <p><strong>Voice interview</strong> · Saimaira reads each question. Your microphone opens automatically five seconds later, except during coding. Monitoring continues while paused. Allow microphone access when prompted. Responses are transcribed and submitted after a five-second review.</p>
           <p>{user.voice ? "Groq may process question text and recordings for speech and transcription." : "Your browser may send audio to its speech recognition service."} Use headphones. Press Escape to pause.</p>
           <p>Local neural speech for custom questions may download about 90 MB on first use.</p>
           <div className="resume-box">
@@ -1388,7 +1388,7 @@ function Dashboard({
               : "Guided practice scores answer structure with a checklist. Enable AI coaching for a review of correctness and relevance."}{" "}
             Submitted answers are saved in your account.
           </p>
-          <p><strong>Proctoring</strong> · Tab exits and their times are saved. Copy, cut, paste, drag and drop, and right-click are blocked. On-device AI checks for missing or multiple faces and gives warnings only. Camera frames are never uploaded or saved.</p>
+          <p><strong>Proctoring</strong> · The third warning ends the interview without a score. Switching tabs or minimizing counts immediately. Copy, cut, paste, drag and drop, and right-click are blocked. On-device AI flags sustained phone visibility, looking away (estimated from head and eye position), and missing or multiple faces. Each continuous camera incident counts once. Warning reasons and times are saved. Camera frames are never uploaded or saved.</p>
           <button disabled={busy || !uploadId || !resume.trim()}>Start interview →</button>
         </form>
         <section className="brief">
@@ -1604,7 +1604,7 @@ function Interview(props) {
   );
   const expired = remaining !== null && remaining <= 0;
   const guard = useProctor(s,!expired,setSession);
-  const locked = guard.count >= 2;
+  const locked = guard.count >= 3;
   const requested = useRef(false);
   useEffect(() => {
     if (!s.deadline) return;
@@ -1657,7 +1657,7 @@ function Interview(props) {
     };
   }, [stream, expired, locked]);
   if (locked) return <section role="alert"><h2>Interview ended</h2>
-    <p>You left the interview tab twice. Camera and microphone are off.</p>
+    <p>Warning 3 of 3. Camera and microphone are off.</p>
     <p>{guard.offline ? "Reconnect to save the result. Retrying automatically…" : "Saving result…"}</p></section>;
   if (expired)
     return (
@@ -2277,8 +2277,8 @@ function Report({ session: s, run, home, busy, enter }) {
   const r = s.report;
   if (r.terminated) return <section>
     <h1>Interview ended</h1>
-    <p>You left the interview tab twice. This session is closed and cannot be resumed. No score was issued.</p>
-    {s.tab_exits.map((event,index)=><p key={event.id}>{index===0 ? "Final warning" : "Interview ended"} · {new Date(event.at*1000).toLocaleString()}</p>)}
+    <p>Warning limit reached. This session is closed and cannot be resumed. No score was issued.</p>
+    {s.tab_exits.map((event,index)=><p key={event.id}>Warning {index+1} · {reasons[event.kind || "tab"]} · {new Date(event.at*1000).toLocaleString()}</p>)}
     <button onClick={()=>run(home)} disabled={busy}>Back to dashboard</button>
   </section>;
   return (

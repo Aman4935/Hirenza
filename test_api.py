@@ -101,7 +101,12 @@ class Flow(unittest.TestCase):
         body = dict(camera_active=True, index=-1, answer="I built a Python project.")
         self.assertEqual(self.c.post(path+"/answers", json=body).status_code, 200)
         self.assertEqual(len(self.c.get(path).json()["tab_exits"]), 1)
-        self.assertTrue(self.c.post(path+"/tab-exit", json={"event_id": uuid4().hex}).json()["closed"])
+        self.assertEqual(self.c.post(path+"/warning",json={"event_id":uuid4().hex, "kind":"invalid"}).status_code,422)
+        for index, kind in enumerate(["phone","away"],2):
+            notice = {"event_id":uuid4().hex, "kind":kind}
+            for _ in range(2):
+                self.assertEqual(self.c.post(path+"/warning",json=notice).json(),{"closed":index==3,"count":index})
+        self.assertEqual([e["kind"] for e in self.c.get(path).json()["tab_exits"]], ["tab","phone","away"])
         data = self.c.get(path).json()
         self.assertTrue(data["report"]["terminated"])
         self.assertEqual(data["questions"], [])
