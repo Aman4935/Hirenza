@@ -1,0 +1,82 @@
+// Run against a disposable local server with Chromium fake camera support.
+const {chromium}=require("playwright");
+const assert=require("node:assert/strict");
+const crypto=require("node:crypto");
+(async()=>{
+ const live=process.env.TEST_ORIGIN;
+ const b=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,
+   ...(live && process.env.https_proxy ? {proxy:{server:process.env.https_proxy}}:{}),
+   args:["--enable-unsafe-swiftshader","--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream"]});
+ const p=await b.newPage();
+ p.setDefaultTimeout(75000);
+ const user={name:"guard"+Date.now(),password:crypto.randomBytes(16).toString("hex")};
+ let created=false;
+ const click=name=>p.getByRole("button",{name}).first().click();
+ p.on("pageerror",e=>console.error(e));
+ p.on("response",r=>{if(r.url().includes("tab-exit")||r.url().includes("face."))console.log(r.status(),r.url())});
+ try{
+  await p.goto(live||"http://127.0.0.1:8000");
+  if(process.env.FACE_SAMPLE){
+    const png=require("node:fs").readFileSync(process.env.FACE_SAMPLE).toString("base64");
+    const counts=await p.evaluate(async png=>{
+      const img=new Image();
+      img.src="data:image/png;base64,"+png;
+      await img.decode();
+      const c=document.createElement("canvas");
+      c.width=320;c.height=240;
+      const ctx=c.getContext("2d"), worker=new Worker("/assets/face-worker.js");
+      const read=()=>new Promise((resolve,reject)=>{
+        worker.onmessage=e=>resolve(e.data);
+        worker.onerror=()=>reject(Error("Worker error"));
+        setTimeout(()=>reject(Error("Detector timeout")),45000);
+      });
+      if(await read()!=="ready")throw Error("Model failed");
+      const result=[];
+      for(let n=0;n<3;n++){
+        ctx.clearRect(0,0,320,240);
+        for(let i=0;i<n;i++)ctx.drawImage(img,i*160,40,160,160);
+        worker.postMessage(ctx.getImageData(0,0,320,240).data);
+        result.push(await read());
+      }
+      worker.terminate();
+      return result;
+    },png);
+    console.log("Face counts",counts);
+    assert.deepEqual(counts,[0,1,2]);
+  }
+  await click("Get started");
+  for(const k of ["name","password","confirm"])await p.fill("[name="+k+"]",user[k]||user.password);
+  await click("Create account");
+  await p.getByRole("button",{name:/Start new interview/}).first().waitFor();
+  created=true;
+  await click("Start new interview");
+  await p.locator("input[type=file]").setInputFiles({name:"resume.txt",mimeType:"text/plain",buffer:Buffer.from("Built a Python project using Redis.")});
+  await p.getByText(/Text extracted/).waitFor();
+  await click("Start interview");
+  await p.locator(".monitor").waitFor();
+  assert.ok(await p.evaluate(()=>["copy","paste","cut","drop","contextmenu"].every(type=>!document.body.dispatchEvent(new Event(type,{bubbles:true,cancelable:true})))));
+  await p.locator(".monitor").getByText(/Clipboard/).waitFor();
+  await p.locator(".monitor").filter({hasText:"No face detected"}).waitFor();
+  console.log("Clipboard and missing-face warnings OK");
+  const visible=hidden=>p.evaluate(hidden=>{
+    Object.defineProperty(document,"hidden",{configurable:true,value:hidden});
+    document.dispatchEvent(new Event("visibilitychange"));
+  },hidden);
+  for(let i=0;i<2;i++){
+    const result=p.waitForResponse(r=>r.url().endsWith("/tab-exit"));
+    await visible(true);
+    await visible(true);
+    const response=await result;
+    assert.deepEqual(await response.json(),{count:i+1,closed:i===1});
+    await visible(false);
+    if(i===0)await p.locator(".monitor").getByText(/Final warning/).waitFor();
+  }
+  await p.getByText(/cannot be resumed/).waitFor();
+  assert.equal(await p.locator(".studio").count(),0);
+  assert.ok(await p.evaluate(()=>document.body.dispatchEvent(new Event("paste",{bubbles:true,cancelable:true}))));
+  console.log("Warning, termination and cleanup OK");
+ } finally {
+  if(created)console.log("Account cleanup",await p.evaluate(async password=>(await fetch("/api/account",{method:"POST",headers:{"Content-Type":"application/json","X-Hirenza":"1"},body:JSON.stringify({action:"delete",password})})).status,user.password));
+  await b.close();
+ }
+})().catch(err=>{console.error(err);process.exitCode=1});

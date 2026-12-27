@@ -2974,3 +2974,8 @@ body:has(#access[open]) { overflow: hidden; }
   overflow: auto;
   margin: 0;
 }
+
+.studio .monitor{padding:10px 16px;background:#0b1730;color:#bdd6ff;border:1px solid #2b4979;border-radius:14px;font-size:.9rem;line-height:1.55;margin:10px 0}
+.monitor b{color:#86b7ff}
+.monitor strong{display:block;color:#ffcd85}
+.monitor button{width:auto;margin-left:12px;padding:4px 10px;font-size:inherit}

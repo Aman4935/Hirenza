@@ -330,6 +330,8 @@ def spoken_prompt(data, index):
 
 
 def view(data):
+    if (data.get("report") or {}).get("terminated"):
+        return {**data, "questions": [], "server_time": time.time()}
     if data["report"] is not None:
         return data
     i = turn_index(data)
@@ -465,6 +467,35 @@ def expired(data):
     return "deadline" in data and time.time() >= data["deadline"]
 
 
+class TabExit(BaseModel):
+    event_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+
+
+@app.post("/api/interviews/{sid}/tab-exit")
+def tab_exit(sid: str, body: TabExit, name=Depends(account)):
+    # Retrying an interrupted keepalive request must not count as another exit.
+    with db.begin() as c:
+        data = c.scalar(select(sessions.c.data).where(owned(sid, name)).with_for_update())
+        if not data:
+            raise HTTPException(404, "Interview not found.")
+        if not data["report"] and not expired(data):
+            exits = data.setdefault("tab_exits", [])
+            if not any(e["id"] == body.event_id for e in exits):
+                exits.append({"id": body.event_id, "at": int(time.time())})
+                index = turn_index(data)
+                ended = len(exits) >= 2
+                if ended:
+                    data["report"] = dict(terminated=True, answered=len(data["answers"]))
+                    data.pop("introduction", None)
+                    data.pop("welcome", None)
+                updated = c.execute(sessions.update().where(
+                    owned(sid, name), sessions.c.version == index
+                ).values(data=data, version=index + int(ended)))
+                if not updated.rowcount:
+                    raise HTTPException(409, "Retry this tab event.")
+        return {"count": len(data.get("tab_exits", [])), "closed": bool(data["report"])}
+
+
 @app.post("/api/interviews/{sid}/expire")
 def expire(sid: str, name=Depends(account)):
     data = load(sid, name)
@@ -571,6 +602,12 @@ def conclude(data, name, i, timed_out):
             data["report"] = coach.assess({**data, "ai": False})
             data["report"]["fallback"] = True
     with db.begin() as c:
+        # Preserve a warning recorded during grading or AI follow-up generation.
+        current = c.scalar(select(sessions.c.data).where(owned(sid, name)).with_for_update())
+        if not current or current["report"]:
+            raise HTTPException(409, "This interview is closed.")
+        if "tab_exits" in current:
+            data["tab_exits"] = current["tab_exits"]
         result = c.execute(
             sessions.update()
             .where(owned(sid, name), sessions.c.version == i)

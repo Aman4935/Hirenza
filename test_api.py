@@ -92,6 +92,22 @@ class Flow(unittest.TestCase):
         return self.c.post("/api/interviews/"+result.json()["id"]+"/answers",
                            json={"camera_active": True, "index": -1, "answer":"I enjoy building apps."})
 
+    def test_tab_exit_lock(self):
+        path = "/api/interviews/" + self.start(opening=True).json()["id"]
+        event = {"event_id": uuid4().hex}
+        for _ in range(2):
+            self.assertEqual(self.c.post(path+"/tab-exit", json=event).json(),
+                             {"count": 1, "closed": False})
+        body = dict(camera_active=True, index=-1, answer="I built a Python project.")
+        self.assertEqual(self.c.post(path+"/answers", json=body).status_code, 200)
+        self.assertEqual(len(self.c.get(path).json()["tab_exits"]), 1)
+        self.assertTrue(self.c.post(path+"/tab-exit", json={"event_id": uuid4().hex}).json()["closed"])
+        data = self.c.get(path).json()
+        self.assertTrue(data["report"]["terminated"])
+        self.assertEqual(data["questions"], [])
+        self.assertEqual(self.c.post(path+"/answers", json={**body,"index":0}).status_code, 409)
+        self.assertEqual(self.c.post(path+"/speech", json={"index":0}).status_code, 409)
+
     def test_unscored_introduction(self):
         data = self.start(opening=True).json()
         path = "/api/interviews/" + data["id"]

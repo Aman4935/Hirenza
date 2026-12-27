@@ -1,3 +1,4 @@
+import { Monitoring, useProctor } from "./Proctor";
 import {
   Search,
   X,
@@ -827,7 +828,7 @@ function Activity({ history }) {
   });
   const totals = new Map();
   for (const h of history)
-    if (h.report) {
+    if (h.report && !h.report.terminated) {
       const day = new Date(h.created).toDateString();
       totals.set(day, (totals.get(day) || 0) + 1);
     }
@@ -1001,7 +1002,7 @@ function Weekly({ user }) {
   monday.setHours(0, 0, 0, 0);
   monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
   const finished = user.history.filter(
-    (h) => h.report && new Date(h.created) >= monday,
+    (h) => h.report && !h.report.terminated && new Date(h.created) >= monday,
   );
   const pct = Math.min(100, (finished.length * 100) / goal);
   return (
@@ -1091,7 +1092,7 @@ function Dashboard({
     [uploadNote, setUploadNote] = useState(""),
     [uploadId, setUploadId] = useState(""),
     [ai, setAI] = useState(false);
-  const done = user.history.filter((h) => h.report);
+  const done = user.history.filter((h) => h.report && !h.report.terminated);
   const scored = done.filter((h) => h.report.points != null && !h.drill);
   const latest = scored.find((h) => h.report.reviews);
   const active = user.history.find((h) => !h.report && !h.expired);
@@ -1204,7 +1205,7 @@ function Dashboard({
               {h.report
                 ? h.report.points != null
                   ? h.report.points + "/100"
-                  : "Complete"
+                  : h.report.terminated ? "Ended" : "Complete"
                 : h.expired
                   ? "Expired"
                   : h.submitted + "/" + h.total}
@@ -1297,7 +1298,7 @@ function Dashboard({
               placeholder="e.g. REST API design and caching"
             />
           </label>
-          <p><strong>Voice interview</strong> · Saimaira reads each question. Your microphone opens automatically five seconds later, except during coding. Returning to this tab restarts an interrupted question unless you paused it. Allow microphone access when prompted. Responses are transcribed and submitted after a five-second review.</p>
+          <p><strong>Voice interview</strong> · Saimaira reads each question. Your microphone opens automatically five seconds later, except during coding. The first tab switch or minimize gives a final warning. The second ends the interview, even while paused. Allow microphone access when prompted. Responses are transcribed and submitted after a five-second review.</p>
           <p>{user.voice ? "Groq may process question text and recordings for speech and transcription." : "Your browser may send audio to its speech recognition service."} Use headphones. Press Escape to pause.</p>
           <p>Local neural speech for custom questions may download about 90 MB on first use.</p>
           <div className="resume-box">
@@ -1387,6 +1388,7 @@ function Dashboard({
               : "Guided practice scores answer structure with a checklist. Enable AI coaching for a review of correctness and relevance."}{" "}
             Submitted answers are saved in your account.
           </p>
+          <p><strong>Proctoring</strong> · Tab exits and their times are saved. Copy, cut, paste, drag and drop, and right-click are blocked. On-device AI checks for missing or multiple faces and gives warnings only. Camera frames are never uploaded or saved.</p>
           <button disabled={busy || !uploadId || !resume.trim()}>Start interview →</button>
         </form>
         <section className="brief">
@@ -1601,6 +1603,8 @@ function Interview(props) {
     s.deadline ? Math.ceil(s.deadline - s.server_time) : null,
   );
   const expired = remaining !== null && remaining <= 0;
+  const guard = useProctor(s,!expired,setSession);
+  const locked = guard.count >= 2;
   const requested = useRef(false);
   useEffect(() => {
     if (!s.deadline) return;
@@ -1623,7 +1627,7 @@ function Interview(props) {
     });
   }, [expired, busy]);
   useEffect(() => {
-    if (expired) {
+    if (expired || locked) {
       release(stream);
       return;
     }
@@ -1651,7 +1655,10 @@ function Interview(props) {
       release(stream);
       video.srcObject = null;
     };
-  }, [stream, expired]);
+  }, [stream, expired, locked]);
+  if (locked) return <section role="alert"><h2>Interview ended</h2>
+    <p>You left the interview tab twice. Camera and microphone are off.</p>
+    <p>{guard.offline ? "Reconnect to save the result. Retrying automatically…" : "Saving result…"}</p></section>;
   if (expired)
     return (
       <section>
@@ -1705,6 +1712,7 @@ function Interview(props) {
           </strong>
         )}
       </div>
+      <Monitoring preview={preview} connected={connected} guard={guard}/>
       {s.introduction ? (
         <div className="rundown welcome-line">
           <AudioLines size={17}/> Welcome · {s.total} scored questions · {s.duration_minutes} min
@@ -2267,6 +2275,12 @@ function InterviewTurn({
 }
 function Report({ session: s, run, home, busy, enter }) {
   const r = s.report;
+  if (r.terminated) return <section>
+    <h1>Interview ended</h1>
+    <p>You left the interview tab twice. This session is closed and cannot be resumed. No score was issued.</p>
+    {s.tab_exits.map((event,index)=><p key={event.id}>{index===0 ? "Final warning" : "Interview ended"} · {new Date(event.at*1000).toLocaleString()}</p>)}
+    <button onClick={()=>run(home)} disabled={busy}>Back to dashboard</button>
+  </section>;
   return (
     <>
       <small>

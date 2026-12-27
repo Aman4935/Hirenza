@@ -136,9 +136,6 @@ fs.writeFileSync(audio, wav);
         document.querySelector(".status")?.textContent.includes("Listening"),
       );
       await click("Pause");
-      await visibility(true);
-      await p.waitForTimeout(200);
-      await visibility(false);
       await p.waitForTimeout(300);
       assert.equal(await p.locator(".portrait").getAttribute("data-mode"), "Paused");
       const delays = await p.evaluate(() => window.delays);
