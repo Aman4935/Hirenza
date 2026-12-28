@@ -15,8 +15,6 @@ import {
   Menu,
   ArrowLeft,
   ArrowRight,
-  Sun,
-  Moon,
   LogOut,
   AudioLines,
   Sparkles,
@@ -63,11 +61,6 @@ async function api(path, body, method) {
   return data;
 }
 function App() {
-  const [dark, setDark] = useState(() => localStorage.hirTheme !== "light");
-  useEffect(() => {
-    document.body.classList.toggle("dark", dark);
-    localStorage.hirTheme = dark ? "dark" : "light";
-  }, [dark]);
   const [user, setUser] = useState(),
     [session, setSession] = useState(null);
   const [error, setError] = useState(""),
@@ -136,8 +129,6 @@ function App() {
     camera,
     go,
     page,
-    dark,
-    setDark,
     setUser,
   };
   const [authPage, authTo] = useState(null);
@@ -168,13 +159,6 @@ function App() {
             <a href="#questions">FAQs</a>
           </nav>
           <div className="navbuttons">
-            <button
-              className="link theme"
-              aria-label={dark ? "Light mode" : "Dark mode"}
-              onClick={() => setDark(!dark)}
-            >
-              {dark ? <Sun size={18} /> : <Moon size={18} />}
-            </button>
             <button className="loginNav" onClick={() => start(false)}>
               Log in
             </button>
@@ -884,8 +868,6 @@ function Workspace({
   home,
   setUser,
   setSession,
-  dark,
-  setDark,
   page,
   go,
   children,
@@ -982,12 +964,6 @@ function Workspace({
               Dashboard
             </button>
           )}
-          <button
-            aria-label={dark ? "Light mode" : "Dark mode"}
-            onClick={() => setDark(!dark)}
-          >
-            {dark ? <Sun /> : <Moon />}
-          </button>
         </div>
         {children}
       </div>

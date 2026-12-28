@@ -327,9 +327,6 @@ aside,
     padding: 0;
   }
 }
-.theme {
-  margin-left: auto;
-}
 .security {
   margin: 18px 0 30px;
 }
@@ -2138,8 +2135,7 @@ section[id^="answer"] {
   gap: 30px;
 }
 .publicnav a,
-.landing .loginNav,
-.landing .theme {
+.landing .loginNav {
   color: var(--text);
   font-size: 14px;
   text-decoration: none;
